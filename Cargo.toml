@@ -1,0 +1,34 @@
+[package]
+name = "brasier"
+version = "0.4.1"
+edition = "2021"
+
+[dependencies]
+bevy = { version = "0.16.1", default-features = false, features = [
+  "std", "async_executor", "multi_threaded", "bevy_log",
+  "bevy_window", "bevy_winit", "x11",
+  "bevy_render", "bevy_core_pipeline", "bevy_pbr", "bevy_gizmos",
+  "bevy_ui", "bevy_text", "default_font",
+  "tonemapping_luts", "png", "bevy_gltf", "bevy_scene", "bevy_state", "bevy_audio", "wav", "bevy_ui_picking_backend",
+] }
+fastrand = "2"
+winit = { version = "0.30", default-features = false }
+ureq = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+self-replace = "1"
+tungstenite = { version = "0.24", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
+socket2 = { version = "0.5", features = ["all"] }
+
+[build-dependencies]
+embed-resource = "3"
+
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+strip = true
