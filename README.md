@@ -21,6 +21,18 @@ Réécriture en Rust du FPS d'arène Brasier, en version PC téléchargeable.
 
 Pas encore : jeu en ligne, autres modes, progression, réglages.
 
+## Launcher (0.5)
+
+`launcher/` : petit programme Rust (egui) d'environ 7 Mo, publié comme `Brasier.exe` (le
+fichier à partager). Au premier lancement il s'installe dans `%LOCALAPPDATA%\Brasier`
+(`BrasierLauncher.exe`) et crée les raccourcis « Brasier ». Ensuite il affiche les nouveautés
+(notes des Releases GitHub), se met à jour lui-même, télécharge ou met à jour le jeu
+(`Brasier-Jeu.exe` → `Brasier.exe`) avec une barre de progression, et lance le jeu avec
+`BRASIER_FROM_LAUNCHER=1` (le jeu ne fait alors plus sa propre mise à jour). Les anciennes
+installations reçoivent le launcher automatiquement à la mise à jour du jeu.
+Tests : `cargo test -p brasier-launcher`. Variables : `BRASIER_MANIFEST`, `BRASIER_NEWS`
+(acceptent `file://`), `BRASIER_INSTALL_DIR`, `BRASIER_NO_INSTALL`.
+
 ## Parties en ligne (0.4)
 
 Onglet « En ligne » du menu Jouer : l'hôte clique sur « Créer une partie » et reçoit un

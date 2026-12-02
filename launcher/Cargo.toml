@@ -1,0 +1,21 @@
+[package]
+name = "brasier-launcher"
+version = "1.0.0"
+edition = "2021"
+description = "Launcher de Brasier : nouveautés, mises à jour et bouton Jouer"
+
+[[bin]]
+name = "brasier-launcher"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.31", default-features = false, features = ["glow", "default_fonts", "x11"] }
+ureq = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+self-replace = "1"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[build-dependencies]
+embed-resource = "3"

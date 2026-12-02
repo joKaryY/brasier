@@ -1,13 +1,15 @@
 # Publie une version : quand la version de Cargo.toml change sur main (et
-# qu'aucune Release vX.Y.Z n'existe encore), GitHub compile le jeu pour Windows
-# et crée la Release avec Brasier.exe et version.json (lu par la mise à jour
-# automatique du jeu).
+# qu'aucune Release vX.Y.Z n'existe encore), GitHub compile le jeu et le
+# launcher pour Windows et crée la Release :
+#   Brasier.exe      le launcher (le fichier à partager, environ 5 Mo)
+#   Brasier-Jeu.exe  le jeu, téléchargé par le launcher
+#   version.json     lu par le launcher et par la mise à jour du jeu
 name: Publier
 
 on:
   push:
     branches: [main]
-    paths: ["Cargo.toml", ".github/workflows/publier.yml"]
+    paths: ["Cargo.toml", "launcher/Cargo.toml", ".github/workflows/publier.yml"]
   workflow_dispatch:
 
 permissions:
@@ -36,23 +38,33 @@ jobs:
         if: steps.v.outputs.skip != '1'
       - name: Compilation
         if: steps.v.outputs.skip != '1'
-        run: cargo build --release --target x86_64-pc-windows-gnu
+        run: cargo build --release --target x86_64-pc-windows-gnu --workspace
       - name: Fichiers de la version
         if: steps.v.outputs.skip != '1'
         run: |
           TAG="${{ steps.v.outputs.tag }}"
           V="${TAG#v}"
-          cp target/x86_64-pc-windows-gnu/release/brasier.exe Brasier.exe
-          SHA=$(sha256sum Brasier.exe | cut -d' ' -f1)
-          SIZE=$(stat -c%s Brasier.exe)
+          cp target/x86_64-pc-windows-gnu/release/brasier.exe Brasier-Jeu.exe
+          cp target/x86_64-pc-windows-gnu/release/brasier-launcher.exe Brasier.exe
+          SHA=$(sha256sum Brasier-Jeu.exe | cut -d' ' -f1)
+          SIZE=$(stat -c%s Brasier-Jeu.exe)
+          LV=$(grep -m1 '^version = ' launcher/Cargo.toml | cut -d'"' -f2)
+          LSHA=$(sha256sum Brasier.exe | cut -d' ' -f1)
+          LSIZE=$(stat -c%s Brasier.exe)
           cat > version.json <<JSON
           {
             "version": "$V",
             "date": "$(date +%F)",
             "windows": {
-              "url": "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/Brasier.exe",
+              "url": "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/Brasier-Jeu.exe",
               "sha256": "$SHA",
               "size": $SIZE
+            },
+            "launcher": {
+              "version": "$LV",
+              "url": "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/Brasier.exe",
+              "sha256": "$LSHA",
+              "size": $LSIZE
             }
           }
           JSON
@@ -63,4 +75,4 @@ jobs:
           TAG="${{ steps.v.outputs.tag }}"
           NOTES="Télécharge Brasier.exe et lance-le : il s'installe, crée ses raccourcis et se met ensuite à jour tout seul."
           [ -f NOTES.md ] && NOTES="$(cat NOTES.md)"
-          gh release create "$TAG" Brasier.exe version.json --target "$GITHUB_SHA" --title "Brasier ${TAG#v}" --notes "$NOTES" --latest
+          gh release create "$TAG" Brasier.exe Brasier-Jeu.exe version.json --target "$GITHUB_SHA" --title "Brasier ${TAG#v}" --notes "$NOTES" --latest

@@ -38,6 +38,21 @@ struct Manifest {
     version: String,
     windows: Option<Asset>,
     linux: Option<Asset>,
+    launcher: Option<LauncherAsset>,
+}
+
+#[derive(Deserialize)]
+struct LauncherAsset {
+    url: String,
+    sha256: String,
+}
+
+/// Nom du launcher dans le dossier d'installation.
+pub const LAUNCHER_EXE: &str = "BrasierLauncher.exe";
+
+/// Le jeu a-t-il été ouvert par le launcher (qui s'occupe alors des mises à jour) ?
+pub fn from_launcher() -> bool {
+    std::env::var_os("BRASIER_FROM_LAUNCHER").is_some()
 }
 
 #[derive(Deserialize)]
@@ -86,7 +101,7 @@ pub fn log(msg: &str) {
 /// jour. Renvoie vrai si le programme doit s'arrêter (la copie installée a pris le relais).
 pub fn ensure_installed() -> bool {
     let Some(dir) = install_dir() else { return false };
-    if std::env::var_os("BRASIER_NO_INSTALL").is_some() {
+    if std::env::var_os("BRASIER_NO_INSTALL").is_some() || from_launcher() {
         return false;
     }
     let Ok(me) = std::env::current_exe() else { return false };
@@ -131,6 +146,9 @@ pub fn ensure_installed() -> bool {
 }
 
 fn make_shortcuts(target: &std::path::Path, dir: &std::path::Path) {
+    // avec le launcher installé, les raccourcis l'ouvrent lui
+    let launcher = dir.join(LAUNCHER_EXE);
+    let target = if launcher.exists() { launcher.as_path() } else { target };
     let t = target.display().to_string().replace('\'', "''");
     let d = dir.display().to_string().replace('\'', "''");
     let script = format!(
@@ -166,6 +184,11 @@ pub fn start() -> Updater {
     let st = Arc::new(Mutex::new(UpStatus::Checking));
     if std::env::var_os("BRASIER_NO_UPDATE").is_some() {
         *st.lock().unwrap() = UpStatus::Disabled;
+        return Updater(st);
+    }
+    if from_launcher() {
+        // le launcher vient de vérifier et d'installer la dernière version
+        *st.lock().unwrap() = UpStatus::UpToDate;
         return Updater(st);
     }
     let s2 = st.clone();
@@ -227,6 +250,9 @@ fn run(st: &Arc<Mutex<UpStatus>>) -> Result<Option<String>, String> {
         }
     }
     let Some(m) = found else { return Err(err) };
+    if cfg!(windows) {
+        install_launcher(&agent, &m);
+    }
     if !is_newer(&m.version, VERSION) {
         return Ok(None);
     }
@@ -270,6 +296,38 @@ fn run(st: &Arc<Mutex<UpStatus>>) -> Result<Option<String>, String> {
         }
     }
     Ok(Some(m.version))
+}
+
+/// Anciennes installations sans launcher : on le télécharge et les raccourcis
+/// l'ouvrent ensuite (il gère les nouveautés et les mises à jour).
+fn install_launcher(agent: &ureq::Agent, m: &Manifest) {
+    let (Some(dir), Some(l)) = (install_dir(), m.launcher.as_ref()) else { return };
+    let path = dir.join(LAUNCHER_EXE);
+    if path.exists() {
+        return;
+    }
+    let data = match agent.get(&l.url).call() {
+        Ok(r) => {
+            let mut v = vec![];
+            if r.into_reader().read_to_end(&mut v).is_err() {
+                return;
+            }
+            v
+        }
+        Err(e) => {
+            log(&format!("launcher : téléchargement impossible ({e})"));
+            return;
+        }
+    };
+    let hex: String = Sha256::digest(&data).iter().map(|b| format!("{b:02x}")).collect();
+    if !hex.eq_ignore_ascii_case(l.sha256.trim()) {
+        log("launcher : empreinte incorrecte");
+        return;
+    }
+    if std::fs::write(&path, &data).is_ok() {
+        log("launcher installé");
+        make_shortcuts(&dir.join("Brasier.exe"), &dir);
+    }
 }
 
 /// Relance le jeu (le fichier sur le disque est déjà la nouvelle version).
