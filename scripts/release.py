@@ -3,9 +3,7 @@
 
 1. augmenter `version` dans Cargo.toml (et écrire les nouveautés dans NOTES.md) ;
 2. valider (commit) et pousser les changements sur GitHub ;
-3. lancer `python3 scripts/release.py` : il crée l'étiquette vX.Y.Z et la pousse.
-
-GitHub compile alors le jeu (.github/workflows/publier.yml) et crée la Release avec
+3. GitHub voit la nouvelle version de Cargo.toml, compile le jeu (.github/workflows/publier.yml) et crée la Release avec
 Brasier.exe et version.json. Les jeux installés lisent
 https://github.com/joKaryY/brasier/releases/latest/download/version.json au lancement
 et se mettent à jour tout seuls.
@@ -18,10 +16,6 @@ tag = f"v{version}"
 git = lambda *a: subprocess.run(["git", "-C", ROOT, *a], check=True, capture_output=True, text=True).stdout
 if git("status", "--porcelain").strip():
     sys.exit("Des changements ne sont pas validés : faites un commit d'abord.")
-if tag in git("tag", "--list", tag).split():
-    sys.exit(f"L'étiquette {tag} existe déjà : augmentez la version dans Cargo.toml.")
 git("push", "origin", "HEAD")
-git("tag", "-a", tag, "-m", f"Brasier {version}")
-git("push", "origin", tag)
-print(f"{tag} envoyée. Suivi de la compilation : https://github.com/joKaryY/brasier/actions")
+print(f"{tag} : changements envoyés. Suivi de la compilation : https://github.com/joKaryY/brasier/actions")
 print("Lien de téléchargement : https://github.com/joKaryY/brasier/releases/latest/download/Brasier.exe")

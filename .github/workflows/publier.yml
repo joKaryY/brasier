@@ -1,11 +1,14 @@
-# Publie une version : à chaque étiquette vX.Y.Z poussée, GitHub compile le jeu
-# pour Windows et crée la Release avec Brasier.exe et version.json (lu par la
-# mise à jour automatique du jeu).
+# Publie une version : quand la version de Cargo.toml change sur main (et
+# qu'aucune Release vX.Y.Z n'existe encore), GitHub compile le jeu pour Windows
+# et crée la Release avec Brasier.exe et version.json (lu par la mise à jour
+# automatique du jeu).
 name: Publier
 
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+    paths: ["Cargo.toml", ".github/workflows/publier.yml"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -13,20 +16,32 @@ permissions:
 jobs:
   windows:
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+      - name: Version à publier
+        id: v
+        run: |
+          V=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
+          echo "tag=v$V" >> "$GITHUB_OUTPUT"
+          if gh release view "v$V" >/dev/null 2>&1; then echo "Release v$V déjà publiée"; echo "skip=1" >> "$GITHUB_OUTPUT"; fi
       - name: Outils de compilation pour Windows
+        if: steps.v.outputs.skip != '1'
         run: |
           sudo apt-get update
           sudo apt-get install -y mingw-w64
           rustup target add x86_64-pc-windows-gnu
       - uses: Swatinem/rust-cache@v2
+        if: steps.v.outputs.skip != '1'
       - name: Compilation
+        if: steps.v.outputs.skip != '1'
         run: cargo build --release --target x86_64-pc-windows-gnu
       - name: Fichiers de la version
+        if: steps.v.outputs.skip != '1'
         run: |
-          V="${GITHUB_REF_NAME#v}"
-          grep -q "^version = \"$V\"" Cargo.toml || { echo "La version de Cargo.toml ne correspond pas à l'étiquette $GITHUB_REF_NAME"; exit 1; }
+          TAG="${{ steps.v.outputs.tag }}"
+          V="${TAG#v}"
           cp target/x86_64-pc-windows-gnu/release/brasier.exe Brasier.exe
           SHA=$(sha256sum Brasier.exe | cut -d' ' -f1)
           SIZE=$(stat -c%s Brasier.exe)
@@ -35,7 +50,7 @@ jobs:
             "version": "$V",
             "date": "$(date +%F)",
             "windows": {
-              "url": "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/Brasier.exe",
+              "url": "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/Brasier.exe",
               "sha256": "$SHA",
               "size": $SIZE
             }
@@ -43,9 +58,9 @@ jobs:
           JSON
           cat version.json
       - name: Release
-        env:
-          GH_TOKEN: ${{ github.token }}
+        if: steps.v.outputs.skip != '1'
         run: |
+          TAG="${{ steps.v.outputs.tag }}"
           NOTES="Télécharge Brasier.exe et lance-le : il s'installe, crée ses raccourcis et se met ensuite à jour tout seul."
           [ -f NOTES.md ] && NOTES="$(cat NOTES.md)"
-          gh release create "$GITHUB_REF_NAME" Brasier.exe version.json --title "Brasier ${GITHUB_REF_NAME#v}" --notes "$NOTES" --latest
+          gh release create "$TAG" Brasier.exe version.json --target "$GITHUB_SHA" --title "Brasier ${TAG#v}" --notes "$NOTES" --latest

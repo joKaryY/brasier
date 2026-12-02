@@ -66,9 +66,7 @@ menu, ou avec F5 en partie). En cas de plantage, l'erreur est écrite dans
 
 1. Augmenter `version` dans `Cargo.toml` et décrire les nouveautés dans `NOTES.md`.
 2. Valider et pousser sur GitHub.
-3. `python3 scripts/release.py` : crée et pousse l'étiquette `vX.Y.Z`.
-
-GitHub compile alors le jeu (`.github/workflows/publier.yml`) et crée la Release avec
+3. Dès que la nouvelle version arrive sur `main`, GitHub compile le jeu (`.github/workflows/publier.yml`) et crée la Release avec
 `Brasier.exe` et `version.json`. Lien de téléchargement fixe :
 https://github.com/joKaryY/brasier/releases/latest/download/Brasier.exe
 Page de téléchargement (GitHub Pages, dossier `docs/`) : https://jokaryy.github.io/brasier/
