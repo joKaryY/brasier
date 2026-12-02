@@ -56,7 +56,7 @@ sauf l'entraînement).
 
 ## Mise à jour automatique
 
-Au lancement, le jeu lit `https://brasier-fps.netlify.app/pc/version.json`.
+Au lancement, le jeu lit `https://github.com/joKaryY/brasier/releases/latest/download/version.json`.
 Si la version est plus récente, il télécharge le nouvel exécutable, vérifie son
 empreinte SHA-256, remplace son propre fichier puis redémarre (tout de suite au
 menu, ou avec F5 en partie). En cas de plantage, l'erreur est écrite dans
@@ -64,10 +64,14 @@ menu, ou avec F5 en partie). En cas de plantage, l'erreur est écrite dans
 
 ## Publier une nouvelle version
 
-1. Augmenter `version` dans `Cargo.toml`.
-2. `python3 scripts/release.py` : compile Windows et Linux, place les fichiers
-   dans `../brasier-site/pc/`, écrit `version.json` et déploie sur Netlify
-   (jeton dans `NETLIFY_AUTH_TOKEN`).
+1. Augmenter `version` dans `Cargo.toml` et décrire les nouveautés dans `NOTES.md`.
+2. Valider et pousser sur GitHub.
+3. `python3 scripts/release.py` : crée et pousse l'étiquette `vX.Y.Z`.
+
+GitHub compile alors le jeu (`.github/workflows/publier.yml`) et crée la Release avec
+`Brasier.exe` et `version.json`. Lien de téléchargement fixe :
+https://github.com/joKaryY/brasier/releases/latest/download/Brasier.exe
+Page de téléchargement (GitHub Pages, dossier `docs/`) : https://jokaryy.github.io/brasier/
 
 ## Réexporter depuis le jeu web
 

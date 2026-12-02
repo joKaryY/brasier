@@ -1,0 +1,51 @@
+# Publie une version : à chaque étiquette vX.Y.Z poussée, GitHub compile le jeu
+# pour Windows et crée la Release avec Brasier.exe et version.json (lu par la
+# mise à jour automatique du jeu).
+name: Publier
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Outils de compilation pour Windows
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mingw-w64
+          rustup target add x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@v2
+      - name: Compilation
+        run: cargo build --release --target x86_64-pc-windows-gnu
+      - name: Fichiers de la version
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          grep -q "^version = \"$V\"" Cargo.toml || { echo "La version de Cargo.toml ne correspond pas à l'étiquette $GITHUB_REF_NAME"; exit 1; }
+          cp target/x86_64-pc-windows-gnu/release/brasier.exe Brasier.exe
+          SHA=$(sha256sum Brasier.exe | cut -d' ' -f1)
+          SIZE=$(stat -c%s Brasier.exe)
+          cat > version.json <<JSON
+          {
+            "version": "$V",
+            "date": "$(date +%F)",
+            "windows": {
+              "url": "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/Brasier.exe",
+              "sha256": "$SHA",
+              "size": $SIZE
+            }
+          }
+          JSON
+          cat version.json
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES="Télécharge Brasier.exe et lance-le : il s'installe, crée ses raccourcis et se met ensuite à jour tout seul."
+          [ -f NOTES.md ] && NOTES="$(cat NOTES.md)"
+          gh release create "$GITHUB_REF_NAME" Brasier.exe version.json --title "Brasier ${GITHUB_REF_NAME#v}" --notes "$NOTES" --latest
