@@ -36,10 +36,11 @@ const srv = http.createServer((q, s) => {
   await p.addScriptTag({ url: '/ex/utils/BufferGeometryUtils.js' });
   // carte supplémentaire (EXTRA_JS) et liste des cartes à exporter (MAP_LIST)
   if (process.env.EXTRA_JS) await p.evaluate(code => window.__eval(code), fs.readFileSync(process.env.EXTRA_JS, 'utf8'));
-  const MAP_LIST = (process.env.MAP_LIST || 'cratere,glacier,station').split(',');
+  const MAP_LIST = (process.env.MAP_LIST ?? 'cratere,glacier,station').split(',').filter(Boolean);
+  const CHAR_LIST = (process.env.CHAR_LIST || 'pyro,givre,ninja').split(',').filter(Boolean);
   const ONLY_MAPS = !!process.env.ONLY_MAPS;
 
-  const res = await p.evaluate(code => window.__eval(code), '(' + (async (MAP_LIST, ONLY_MAPS) => {
+  const res = await p.evaluate(code => window.__eval(code), '(' + (async (MAP_LIST, ONLY_MAPS, CHAR_LIST) => {
     const files = {}, metas = {};
     const V = () => new THREE.Vector3();
     const r4 = v => Math.round(v * 1e4) / 1e4;
@@ -160,7 +161,7 @@ const srv = http.createServer((q, s) => {
 
     if (ONLY_MAPS) return { files, metas };
     // ---------------------------------------------------------- personnages
-    for (const ch of ['pyro', 'givre', 'ninja']) {
+    for (const ch of CHAR_LIST) {
       const m = makeModel(ch);
       const names = { root: m.root, body: m.body, head: m.head, legL: m.legL, legR: m.legR, shinL: m.shinL, shinR: m.shinR, armL: m.armL, foreL: m.foreL, armR: m.armR, tip: m.tip, bubble: m.bubble };
       for (const k in names) names[k].name = k;
@@ -216,7 +217,7 @@ const srv = http.createServer((q, s) => {
     // Règles du jeu, recopiées telles quelles
     metas.rules = { CFG, CHARS: Object.fromEntries(Object.entries(CHARS).map(([k, v]) => [k, { name: v.name, color: v.color, hp: v.hp, speed: v.speed, abil: v.abil, abilCd: v.abilCd, ult: v.ult }])), WEAPONS, MODES, DIFF, PROJ, HOW, BOTNAMES, STYLE };
     return { files, metas };
-  }).toString() + ')(' + JSON.stringify(MAP_LIST) + ',' + ONLY_MAPS + ')');
+  }).toString() + ')(' + JSON.stringify(MAP_LIST) + ',' + ONLY_MAPS + ',' + JSON.stringify(CHAR_LIST) + ')');
 
   for (const [name, b64] of Object.entries(res.files)) {
     fs.writeFileSync(path.join(OUT, name), Buffer.from(b64, 'base64'));

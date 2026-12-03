@@ -140,6 +140,8 @@ struct Saved {
     binds: Option<HashMap<String, String>>,
     abil: Option<String>,
     ult: Option<String>,
+    #[serde(default)]
+    nick: Option<String>,
 }
 
 fn path() -> Option<std::path::PathBuf> {
@@ -147,14 +149,28 @@ fn path() -> Option<std::path::PathBuf> {
     Some(dir.join("reglages.json"))
 }
 
+/// Pseudo par défaut, différent pour chacun (« Joueur 427 »).
+fn default_nick() -> String {
+    format!("Joueur {}", fastrand::u32(100..1000))
+}
+
+/// Pseudo affichable : 16 caractères au plus, lettres, chiffres, espaces, - et _.
+pub fn clean_nick(s: &str) -> String {
+    s.chars().filter(|c| c.is_alphanumeric() || " -_'.".contains(*c)).take(16).collect::<String>().trim().to_string()
+}
+
 impl Settings {
     pub fn load() -> Settings {
         let mut s = Settings::default();
-        let Some(saved) = path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<Saved>(&t).ok()) else { return s };
+        let Some(saved) = path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<Saved>(&t).ok()) else {
+            s.nick = default_nick();
+            return s;
+        };
+        s.nick = saved.nick.clone().map(|n| clean_nick(&n)).filter(|n| !n.is_empty()).unwrap_or_else(default_nick);
         if let Some(c) = saved.ch {
             s.ch = Ch::from_id(&c);
         }
-        if let Some(m) = saved.mode.filter(|m| ["duel", "ffa", "teams"].contains(&m.as_str())) {
+        if let Some(m) = saved.mode.filter(|m| ["duel", "ffa", "teams", "zone", "ctf", "koth", "gun", "training"].contains(&m.as_str())) {
             s.mode = m;
         }
         if let Some(m) = saved.map {
@@ -198,6 +214,7 @@ impl Settings {
             quality: Some(self.quality.clone()),
             abil: Some(self.abil.map(|c| c.id().to_string()).unwrap_or_default()),
             ult: Some(self.ult.map(|c| c.id().to_string()).unwrap_or_default()),
+            nick: Some(self.nick.clone()),
             binds: Some(ACTS.iter().filter_map(|(a, id, _)| self.binds.get(a).and_then(|k| key_name(*k)).map(|n| (id.to_string(), n.to_string()))).collect()),
         };
         if let Some(d) = p.parent() {
@@ -276,6 +293,7 @@ struct Fill(SKind);
 struct ValText(SKind);
 #[derive(Component, Clone, PartialEq)]
 enum SBtn {
+    Nick,
     Qual(&'static str),
     Bind(Act),
     Back,
@@ -285,6 +303,11 @@ enum SBtn {
 struct BindLabel(Act);
 #[derive(Component)]
 struct QualDesc;
+#[derive(Component)]
+struct NickText;
+/// Saisie du pseudo en cours.
+#[derive(Resource, Default)]
+pub struct NickEdit(pub bool);
 
 pub struct SettingsPlugin;
 
@@ -293,7 +316,8 @@ impl Plugin for SettingsPlugin {
         app.init_resource::<SettingsOpen>()
             .init_resource::<Rebinding>()
             .init_resource::<Layout>()
-            .add_systems(Update, (learn_layout, toggle_screen, sliders, buttons, rebind, refresh, apply_quality, open_for_test));
+            .init_resource::<NickEdit>()
+            .add_systems(Update, (learn_layout, toggle_screen, sliders, buttons, rebind, refresh, apply_quality, open_for_test, nick_input));
     }
 }
 
@@ -341,6 +365,13 @@ fn toggle_screen(mut commands: Commands, open: Res<SettingsOpen>, q: Query<Entit
             s.spawn(Node { width: Val::Px(700.0), max_width: Val::Percent(100.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(11.0), margin: UiRect::left(Val::Vw(5.0)), ..default() }).with_children(|c| {
                 c.spawn((Text::new("SON, VUE ET TOUCHES"), tf(&f.display, 12.0), TextColor(hex(EMBER))));
                 c.spawn((Text::new("RÉGLAGES"), tf(&f.display, 64.0), TextColor(hex(GOLD))));
+                row(c, &f, "Pseudo", |r| {
+                    r.spawn((Button, Node { width: Val::Px(300.0), padding: UiRect::axes(Val::Px(12.0), Val::Px(7.0)), border: UiRect::all(Val::Px(1.0)), ..default() }, BackgroundColor(Color::NONE), BorderColor(line()), SBtn::Nick))
+                        .with_children(|t| {
+                            t.spawn((Text::new(""), tf(&f.display, 16.0), TextColor(hex(BONE)), NickText));
+                        });
+                    r.spawn((Text::new("Clique pour le changer"), tf(&f.body, 12.0), TextColor(hex(ASH))));
+                });
                 for (k, label) in [(SKind::Vol, "Volume général"), (SKind::Music, "Musique"), (SKind::Sfx, "Effets sonores"), (SKind::Fov, "Champ de vision")] {
                     slider_row(c, &f, k, label);
                 }
@@ -413,6 +444,7 @@ fn buttons(q: Query<(&Interaction, &SBtn), Changed<Interaction>>, mut set: ResMu
         }
         crate::sound::play("hit", 0.5);
         match b {
+            SBtn::Nick => {}
             SBtn::Qual(q) => set.quality = q.to_string(),
             SBtn::Bind(a) => rb.0 = Some(*a),
             SBtn::Back => {
@@ -501,6 +533,11 @@ fn refresh(
     for (b, i, kids, e) in &btns {
         let hover = *i == Interaction::Hovered;
         match b {
+            SBtn::Nick => {
+                if let Ok((_, mut bc)) = bg.get_mut(e) {
+                    bc.0 = if hover { hex(BONE) } else { hex(GOLD).with_alpha(0.6) };
+                }
+            }
             SBtn::Qual(q) => {
                 let sel = *q == set.quality;
                 if let Ok((mut c, _)) = bg.get_mut(e) {
@@ -598,5 +635,67 @@ mod tests {
         assert_eq!(l.key(Act::Jump), KeyCode::KeyC);
         assert_eq!(l.key(Act::Fwd), KeyCode::KeyW);
         let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+/// Saisie du pseudo au clavier (clic sur le champ, Entrée pour valider).
+#[allow(clippy::too_many_arguments)]
+fn nick_input(
+    mut ev: EventReader<KeyboardInput>,
+    mut edit: ResMut<NickEdit>,
+    mut set: ResMut<Settings>,
+    open: Res<SettingsOpen>,
+    btns: Query<(&Interaction, &SBtn), Changed<Interaction>>,
+    mut text: Query<&mut Text, With<NickText>>,
+    time: Res<Time>,
+) {
+    if !open.0 {
+        if edit.0 {
+            edit.0 = false;
+            set.nick = clean_nick(&set.nick);
+            if set.nick.is_empty() {
+                set.nick = default_nick();
+            }
+        }
+        ev.clear();
+        return;
+    }
+    for (i, b) in &btns {
+        if *i == Interaction::Pressed {
+            edit.0 = *b == SBtn::Nick;
+        }
+    }
+    for e in ev.read() {
+        if !edit.0 || !e.state.is_pressed() {
+            continue;
+        }
+        match &e.logical_key {
+            Key::Backspace => {
+                set.nick.pop();
+            }
+            Key::Enter | Key::Escape => {
+                edit.0 = false;
+                set.nick = clean_nick(&set.nick);
+                if set.nick.is_empty() {
+                    set.nick = default_nick();
+                }
+            }
+            Key::Space if set.nick.chars().count() < 16 => set.nick.push(' '),
+            Key::Character(c) => {
+                for ch in c.chars() {
+                    if set.nick.chars().count() < 16 && (ch.is_alphanumeric() || "-_'.".contains(ch)) {
+                        set.nick.push(ch);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let blink = edit.0 && (time.elapsed_secs() * 2.0) as i32 % 2 == 0;
+    let s = format!("{}{}", set.nick, if blink { "_" } else { "" });
+    for mut t in &mut text {
+        if t.0 != s {
+            t.0 = s.clone();
+        }
     }
 }

@@ -83,6 +83,7 @@ pub enum Msg {
     Pick { k: u8, i: u16 },
     Brk { i: u16 },
     Ult,
+    Zap { k: u8, a: [f32; 3], b: [f32; 3] },
     Ms { s: MState },
     RoundEnd { w: Option<u8> },
     RoundStart { n: u32 },

@@ -66,6 +66,10 @@ pub enum Ch {
     Pyro,
     Givre,
     Ninja,
+    Tempete,
+    Golem,
+    Spectre,
+    Vampire,
 }
 
 impl Ch {
@@ -74,19 +78,27 @@ impl Ch {
             Ch::Pyro => "pyro",
             Ch::Givre => "givre",
             Ch::Ninja => "ninja",
+            Ch::Tempete => "tempete",
+            Ch::Golem => "golem",
+            Ch::Spectre => "spectre",
+            Ch::Vampire => "vampire",
         }
     }
     pub fn from_id(s: &str) -> Ch {
         match s {
             "givre" => Ch::Givre,
             "ninja" => Ch::Ninja,
+            "tempete" => Ch::Tempete,
+            "golem" => Ch::Golem,
+            "spectre" => Ch::Spectre,
+            "vampire" => Ch::Vampire,
             _ => Ch::Pyro,
         }
     }
     pub fn def(self) -> &'static CharDef {
         &rules().chars[self.id()]
     }
-    pub const ALL: [Ch; 3] = [Ch::Pyro, Ch::Givre, Ch::Ninja];
+    pub const ALL: [Ch; 7] = [Ch::Pyro, Ch::Givre, Ch::Ninja, Ch::Tempete, Ch::Golem, Ch::Spectre, Ch::Vampire];
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -97,6 +109,7 @@ pub enum PK {
     Gren,
     Met,
     Bolt,
+    Blood,
 }
 
 impl PK {
@@ -108,6 +121,7 @@ impl PK {
             PK::Gren => "gren",
             PK::Met => "met",
             PK::Bolt => "bolt",
+            PK::Blood => "blood",
         }
     }
     pub fn def(self) -> &'static crate::data::ProjDef {
@@ -220,6 +234,18 @@ pub struct Fighter {
     pub slot: u8,
     pub net_tgt: Vec3,
     pub gone: bool,
+    /// Orage de Tempête (éclairs en file).
+    pub storm_q: Option<MetQ>,
+    /// Charge du Golem : durée restante et adversaires déjà touchés.
+    pub charge_t: f32,
+    pub charge_hit: u32,
+    /// Forme spectrale (intouchable).
+    pub ghost_t: f32,
+    /// Nuée du Vampire (vol de vie).
+    pub bat_t: f32,
+    pub fx_t: f32,
+    /// Couleur choisie par un joueur en ligne (visible par les autres).
+    pub skin: String,
 }
 
 impl Fighter {
@@ -241,6 +267,13 @@ impl Fighter {
             slot: 0,
             net_tgt: Vec3::ZERO,
             gone: false,
+            storm_q: None,
+            charge_t: 0.0,
+            charge_hit: 0,
+            ghost_t: 0.0,
+            bat_t: 0.0,
+            fx_t: 0.0,
+            skin: String::new(),
         };
         f.reset_state();
         f
@@ -280,6 +313,10 @@ impl Fighter {
         self.lava_t = 0.0;
         self.zoom = false;
         self.met_q = None;
+        self.storm_q = None;
+        self.charge_t = 0.0;
+        self.ghost_t = 0.0;
+        self.bat_t = 0.0;
         self.punch_t = 0.0;
         self.vel = Vec3::ZERO;
     }
@@ -564,6 +601,7 @@ impl Game {
                 fi.abil = Ch::from_id(&lp.abil);
                 fi.ultk = Ch::from_id(&lp.ult);
                 fi.slot = lp.slot;
+                fi.skin = lp.skin.clone();
                 if lp.slot != *me {
                     fi.remote = true;
                     fi.bot = false;
@@ -612,6 +650,18 @@ impl Game {
         };
         for i in 0..g.f.len() {
             g.f[i].net_tgt = g.f[i].pos;
+        }
+        // mode test : personnages imposés aux bots (BRASIER_BOTCHARS=golem,spectre,…)
+        if let Ok(v) = std::env::var("BRASIER_BOTCHARS") {
+            for (k, id) in v.split(',').enumerate() {
+                if let Some(f) = g.f.get_mut(k + 1) {
+                    let ch = Ch::from_id(id);
+                    f.ch = ch;
+                    f.abil = ch;
+                    f.ultk = ch;
+                    f.reset_state();
+                }
+            }
         }
         if let Some(w) = std::env::var("BRASIER_TESTWIN").ok().and_then(|v| v.parse().ok()) {
             g.m.win = w;
@@ -790,7 +840,7 @@ impl Game {
     }
 
     pub fn damage(&mut self, t: usize, amt: f32, src: Option<usize>, kind: &str, from: Option<Vec3>, weapon: Option<&str>) -> f32 {
-        if self.f[t].dead || !self.match_live() {
+        if self.f[t].dead || !self.match_live() || self.f[t].ghost_t > 0.0 {
             return 0.0;
         }
         if let Some(s) = src {
@@ -808,6 +858,7 @@ impl Game {
             self.out.push(crate::net::Msg::Hurt { t: self.f[t].slot, amt, kind: kind.into(), w: weapon.map(|w| w.into()), from: from.map(v3) });
             self.f[P].dealt += real;
             self.add_ult(P, real * 0.9);
+            self.lifesteal(P, real);
             let head = kind == "head";
             let p = self.f[t].pos + Vec3::Y * if head { 2.1 } else { 1.6 };
             self.fx.push(Fx::DmgNumber { p, amt: est as i32, head });
@@ -836,6 +887,7 @@ impl Game {
         if let Some(s) = src_other {
             self.f[s].dealt += real;
             self.add_ult(s, real * 0.9);
+            self.lifesteal(s, real);
             if s == P {
                 let head = kind == "head";
                 let p = self.f[t].pos + Vec3::Y * if head { 2.1 } else { 1.6 };
@@ -1080,7 +1132,7 @@ impl Game {
             let mut tgt = None;
             let mut head = false;
             for (i, f) in self.f.iter().enumerate() {
-                if i == e || f.dead || !self.is_enemy(i, e) {
+                if i == e || f.dead || f.ghost_t > 0.0 || !self.is_enemy(i, e) {
                     continue;
                 }
                 let (body, hd) = Self::boxes(f);
@@ -1258,7 +1310,7 @@ impl Game {
         let mut best = None;
         let mut bd = c.melee_range;
         for (i, t) in self.f.iter().enumerate() {
-            if i == e || t.dead || !self.is_enemy(i, e) {
+            if i == e || t.dead || t.ghost_t > 0.0 || !self.is_enemy(i, e) {
                 continue;
             }
             let (dx, dz) = (t.pos.x - ep.x, t.pos.z - ep.z);
@@ -1311,6 +1363,10 @@ impl Game {
                     self.spawn_proj(PK::Shur, o, Quat::from_rotation_y(a) * dir, Some(e));
                 }
             }
+            Ch::Vampire => self.spawn_proj(PK::Blood, o, dir, Some(e)),
+            Ch::Tempete => self.arc_lightning(e, o, dir),
+            Ch::Golem => self.golem_charge(e, dir),
+            Ch::Spectre => self.blink(e, dir),
         }
     }
 
@@ -1327,6 +1383,10 @@ impl Game {
                 self.f[e].bliz_tick = 0.0;
             }
             Ch::Ninja => self.f[e].invis_t = 5.0,
+            Ch::Tempete => self.f[e].storm_q = Some(MetQ { pt: aim, n: 6, t: 0.35 }),
+            Ch::Golem => self.quake(e),
+            Ch::Spectre => self.f[e].ghost_t = 5.0,
+            Ch::Vampire => self.f[e].bat_t = 6.0,
         }
         let ult = self.f[e].ultk.def().ult.clone();
         if e == P && self.net != NetSide::Off {
@@ -1418,6 +1478,7 @@ impl Game {
             PK::Ice => "ice",
             PK::Shur => "shur",
             PK::Gren => "launcher",
+            PK::Blood => "bite",
             _ => "whoosh",
         };
         self.fx.push(Fx::Sound(snd, 0.8));
@@ -1496,7 +1557,7 @@ impl Game {
                 }
                 let pp = self.projs[i].pos;
                 for (fi, f) in self.f.iter().enumerate() {
-                    if Some(fi) == owner || f.dead || owner.is_some_and(|o| self.same_team(fi, o)) {
+                    if Some(fi) == owner || f.dead || f.ghost_t > 0.0 || owner.is_some_and(|o| self.same_team(fi, o)) {
                         continue;
                     }
                     let hr = if kind == PK::Gren { 0.7 } else { 0.6 };
@@ -1523,7 +1584,12 @@ impl Game {
             let pos = self.projs[i].pos;
             if let (Some(t), Some(h)) = (hit_f, s.hit) {
                 self.fx.push(Fx::Burst { p: pos, color: s.color, n: 8, speed: 4.0, life: 0.4, grav: 9.0 });
-                self.damage(t, h.dmg, owner, kind.id(), Some(pos), None);
+                let real = self.damage(t, h.dmg, owner, kind.id(), Some(pos), None);
+                if kind == PK::Blood {
+                    if let Some(o) = owner {
+                        self.heal(o, real);
+                    }
+                }
                 if h.slow > 0.0 {
                     self.f[t].slow_t = self.f[t].slow_t.max(h.slow);
                 }
@@ -1631,6 +1697,9 @@ impl Game {
         if f.invis_t > 0.0 {
             f.invis_t -= dt;
         }
+        f.ghost_t -= dt;
+        f.bat_t -= dt;
+        f.charge_t -= dt;
         if f.reload_t > 0.0 {
             f.reload_t -= dt;
             if f.reload_t <= 0.0 {
@@ -1662,6 +1731,7 @@ impl Game {
             self.view.pump = 0.0;
             self.view.ejected = true;
         }
+        self.tick_powers(e, dt);
         if let Some(mut q) = self.f[e].met_q.take() {
             q.t -= dt;
             if q.t <= 0.0 {
@@ -1683,7 +1753,7 @@ impl Game {
         if f.dash_t > 0.0 {
             return;
         }
-        let sp = speed * if f.slow_t > 0.0 { 0.55 } else { 1.0 } * if f.invis_t > 0.0 { 1.35 } else { 1.0 };
+        let sp = speed * if f.slow_t > 0.0 { 0.55 } else { 1.0 } * if f.invis_t > 0.0 || f.ghost_t > 0.0 { 1.3 } else { 1.0 };
         let accel = if f.on_ground { if on_ice { 1.7 } else { 14.0 } } else if f.pad { 0.6 } else { 3.0 };
         let k = (accel * dt).min(1.0);
         f.vel.x += (wx * sp - f.vel.x) * k;

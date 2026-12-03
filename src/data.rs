@@ -234,6 +234,8 @@ pub struct Meta {
     pub glacier: MapMeta,
     pub station: MapMeta,
     pub desert: MapMeta,
+    pub jungle: MapMeta,
+    pub neon: MapMeta,
     pub rules: Rules,
     pub vm_pistol: VmMeta,
     pub vm_shotgun: VmMeta,
@@ -245,6 +247,10 @@ pub struct Meta {
     pub char_pyro: CharMeta,
     pub char_givre: CharMeta,
     pub char_ninja: CharMeta,
+    pub char_tempete: CharMeta,
+    pub char_golem: CharMeta,
+    pub char_spectre: CharMeta,
+    pub char_vampire: CharMeta,
 }
 
 impl Meta {
@@ -253,6 +259,8 @@ impl Meta {
             "glacier" => &self.glacier,
             "station" => &self.station,
             "desert" => &self.desert,
+            "jungle" => &self.jungle,
+            "neon" => &self.neon,
             _ => &self.cratere,
         }
     }
@@ -271,6 +279,10 @@ impl Meta {
         match ch {
             "givre" => &self.char_givre,
             "ninja" => &self.char_ninja,
+            "tempete" => &self.char_tempete,
+            "golem" => &self.char_golem,
+            "spectre" => &self.char_spectre,
+            "vampire" => &self.char_vampire,
             _ => &self.char_pyro,
         }
     }
@@ -288,7 +300,8 @@ pub fn meta() -> &'static Meta {
         m.rules.weapons.insert("crossbow".into(), w("Arbalète", 0.0, 1.0, 1.0, 0.0, 6, 1, 0x7fd4ff, 0.0, 1.6, true, 0.0));
         m.rules.weapons.insert("flamer".into(), w("Lance-flammes", 4.0, 1.0, 0.06, 0.1, 140, 2, 0xff7a2e, 0.0, 0.2, false, 9.0));
         m.rules.proj.insert("bolt".into(), ProjDef { speed: 75.0, grav: 5.0, life: 2.5, size: 0.08, color: 0x7fd4ff, bounce: false, boom: None, hit: Some(Hit { dmg: 70.0, slow: 0.0 }) });
-        for (k, v) in [("smg", "Mitraillette"), ("crossbow", "Arbalète"), ("flamer", "Lance-flammes"), ("bolt", "Arbalète")] {
+        m.rules.proj.insert("blood".into(), ProjDef { speed: 52.0, grav: 0.0, life: 1.4, size: 0.16, color: 0xff2a4a, bounce: false, boom: None, hit: Some(Hit { dmg: 32.0, slow: 0.0 }) });
+        for (k, v) in [("smg", "Mitraillette"), ("crossbow", "Arbalète"), ("flamer", "Lance-flammes"), ("bolt", "Arbalète"), ("blood", "Morsure"), ("arc", "Arc électrique"), ("storm", "Orage"), ("charge", "Charge"), ("quake", "Séisme"), ("bats", "Nuée")] {
             m.rules.how.insert(k.into(), v.into());
         }
         m
@@ -299,7 +312,7 @@ pub fn rules() -> &'static Rules {
     &meta().rules
 }
 
-pub const MAP_IDS: [&str; 4] = ["cratere", "glacier", "station", "desert"];
+pub const MAP_IDS: [&str; 6] = ["cratere", "glacier", "station", "desert", "jungle", "neon"];
 pub const CHAR_IDS: [&str; 3] = ["pyro", "givre", "ninja"];
 pub const WEAPON_IDS: [&str; 7] = ["pistol", "shotgun", "sniper", "grenade", "smg", "crossbow", "flamer"];
 

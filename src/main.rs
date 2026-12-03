@@ -13,6 +13,7 @@ mod net;
 mod online;
 mod objects;
 mod phys;
+mod powers;
 mod progress;
 mod play;
 mod settings;
@@ -140,10 +141,16 @@ fn test_scene(game: Option<ResMut<game::Game>>, time: Res<Time>, mut t0: Local<f
         g.f[i].pos = Vec3::new(x, 0.0, 10.5);
         g.f[i].yaw = 0.0f32.atan2(1.0) + std::f32::consts::PI * 0.0;
         g.f[i].yaw = (-x).atan2(17.0 - 10.5);
+        if std::env::var_os("BRASIER_SCENE_FLIP").is_some() {
+            g.f[i].yaw += std::f32::consts::PI;
+            g.f[i].pos.z = 13.5;
+            g.f[i].shield_t = 0.0;
+            g.f[i].vel = Vec3::ZERO;
+        }
         g.f[i].vel = Vec3::new(0.0, 0.0, 0.0);
         g.f[i].hp = g.f[i].max_hp;
     }
-    if g.f.len() > 1 {
+    if g.f.len() > 1 && std::env::var_os("BRASIER_SCENE_FLIP").is_none() {
         g.f[1].shield_t = 2.0;
         g.f[1].vel = Vec3::new(3.0, 0.0, 0.0);
     }

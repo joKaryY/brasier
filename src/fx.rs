@@ -356,6 +356,7 @@ fn sync_projs(
             PK::Shur => (res.unlit(&mut mats, 0xe6dcff), Vec3::new(0.26, 0.05, 0.26)),
             PK::Gren => (res.gren.clone(), Vec3::splat(0.14)),
             PK::Bolt => (res.unlit(&mut mats, 0xd8f4ff), Vec3::new(0.025, 0.025, 0.42)),
+            PK::Blood => (res.unlit(&mut mats, 0xff6a80), Vec3::new(0.12, 0.12, 0.3)),
             _ => (res.unlit(&mut mats, 0xfff0b0), Vec3::splat(s.size)),
         };
         let glow = match p.kind {

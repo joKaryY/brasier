@@ -399,7 +399,7 @@ fn v3(v: Vec3) -> [f32; 3] {
 }
 
 fn pk(id: &str) -> Option<PK> {
-    [PK::Fb, PK::Ice, PK::Shur, PK::Gren, PK::Met, PK::Bolt].into_iter().find(|k| k.id() == id)
+    [PK::Fb, PK::Ice, PK::Shur, PK::Gren, PK::Met, PK::Bolt, PK::Blood].into_iter().find(|k| k.id() == id)
 }
 
 /// Applique un message d'un autre joueur à la simulation locale.
@@ -437,6 +437,8 @@ pub fn apply(g: &mut Game, from: u8, me: u8, m: Msg) {
                 f.cast_t = 0.35;
             }
             f.dash_t = if fl(128) { 0.05 } else { 0.0 };
+            f.ghost_t = if fl(256) { f.ghost_t.max(0.15) } else { 0.0 };
+            f.bat_t = if fl(512) { f.bat_t.max(0.15) } else { 0.0 };
             f.ult = s.ult;
         }
         Msg::Shot { w, a, b } => {
@@ -519,6 +521,7 @@ pub fn apply(g: &mut Game, from: u8, me: u8, m: Msg) {
                 g.net_in = false;
             }
         }
+        Msg::Zap { k, a, b } => g.zap_visual(k, arr(a), arr(b)),
         Msg::Ult => {
             let t = format!("{} lance son ultime : {}", g.f[e].name, g.f[e].ultk.def().ult);
             g.feed_text(t);
@@ -659,6 +662,8 @@ fn my_state(g: &Game) -> PState {
     b(f.punch_t > 0.0, 32);
     b(f.cast_t > 0.0, 64);
     b(f.dash_t > 0.0, 128);
+    b(f.ghost_t > 0.0, 256);
+    b(f.bat_t > 0.0, 512);
     PState { p: v3(f.pos), v: v3(f.vel), yaw: f.yaw, pitch: f.pitch, hp: f.hp, mhp: f.max_hp, w: f.weapon.id().into(), sp: f.special.map(|s| s.id().into()), fl, ult: f.ult }
 }
 

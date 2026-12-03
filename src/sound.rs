@@ -209,6 +209,24 @@ fn sfx(name: &str) -> Option<Buf> {
             b.tn(300.0, 1200.0, 0.6, 0.15, Square, 0.05);
             b.nz(0.6, 0.3, 600.0, Band, 2.0, Some(3000.0), 0.0, &mut r);
         }
+        "zap" => {
+            b.nz(0.25, 0.5, 6000.0, High, 1.0, Some(1500.0), 0.0, &mut r);
+            b.tn(1600.0, 300.0, 0.22, 0.25, Saw, 0.0);
+            b.tn(2400.0, 500.0, 0.15, 0.12, Square, 0.03);
+        }
+        "quake" => {
+            b.nz(1.1, 0.9, 500.0, Low, 0.9, Some(40.0), 0.0, &mut r);
+            b.tn(60.0, 22.0, 0.9, 0.8, Sine, 0.0);
+            b.nz(0.4, 0.4, 1600.0, Band, 1.0, Some(300.0), 0.05, &mut r);
+        }
+        "blink" => {
+            b.tn(400.0, 1800.0, 0.18, 0.2, Sine, 0.0);
+            b.nz(0.2, 0.2, 3000.0, Band, 3.0, Some(800.0), 0.0, &mut r);
+        }
+        "bite" => {
+            b.nz(0.12, 0.4, 1500.0, Band, 1.5, Some(400.0), 0.0, &mut r);
+            b.tn(260.0, 90.0, 0.2, 0.3, Saw, 0.0);
+        }
         "pickup" => {
             b.tn(620.0, 620.0, 0.08, 0.18, Square, 0.0);
             b.tn(930.0, 930.0, 0.12, 0.18, Square, 0.08);
@@ -262,7 +280,7 @@ fn sfx(name: &str) -> Option<Buf> {
 
 pub const NAMES: &[&str] = &[
     "pistol", "shotgun", "sniper", "launcher", "smg", "crossbow", "flamer", "hit", "head", "punch", "whiff", "whoosh", "ice", "shur", "boom", "crack", "dash", "shield", "ult", "pickup", "weapon",
-    "reload", "hurt", "jump", "pad", "go", "kill", "lose", "pump", "bolt", "drum", "tink",
+    "reload", "hurt", "jump", "pad", "go", "kill", "lose", "pump", "bolt", "drum", "tink", "zap", "quake", "blink", "bite",
 ];
 
 /// Boucle de musique (64 pas à 112 BPM), version calme ou intense.
@@ -394,6 +412,8 @@ fn music_sys(
         "glacier" => 73.42,
         "station" => 61.74,
         "desert" => 65.41,
+        "jungle" => 73.42,
+        "neon" => 61.74,
         _ => 55.0,
     };
     let h = snd.music.entry(want.clone()).or_insert_with(|| sources.add(AudioSource { bytes: Arc::from(music(root, intense).wav(1.0)) })).clone();

@@ -542,9 +542,26 @@ fn animate_models(
                 t.scale = Vec3::splat(1.0 + (now * 12.0).sin() * 0.03);
             }
         }
+        // couleur du joueur (en ligne) sur les parties lumineuses
+        if let (Some(h), Some(c)) = (&m.acc, crate::progress::cos_color(&crate::progress::SKINS, &f.skin, now)) {
+            if let Some(mt) = mats.get_mut(h) {
+                mt.base_color = hex(c);
+                mt.emissive = hex(c).to_linear() * 0.75;
+            }
+        }
         if let Some(h) = &m.mat {
             if let Some(mt) = mats.get_mut(h) {
-                let c = if f.flash > 0.0 { 0xff3050 } else if f.slow_t > 0.0 { 0x204a60 } else { 0x000000 };
+                let c = if f.flash > 0.0 {
+                    0xff3050
+                } else if f.ghost_t > 0.0 {
+                    if (now * 6.0).sin() > 0.0 { 0x3f8f84 } else { 0x2a6058 }
+                } else if f.bat_t > 0.0 {
+                    0x4a0814
+                } else if f.slow_t > 0.0 {
+                    0x204a60
+                } else {
+                    0x000000
+                };
                 mt.emissive = hex(c).to_linear();
             }
         }

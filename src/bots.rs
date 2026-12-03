@@ -63,7 +63,7 @@ fn choose_target(g: &Game, b: usize) -> Option<usize> {
     let mut best = None;
     let mut bs = 1e9f32;
     for (i, f) in g.f.iter().enumerate() {
-        if i == b || f.dead || !g.is_enemy(i, b) {
+        if i == b || f.dead || f.gone || f.ghost_t > 0.0 || !g.is_enemy(i, b) {
             continue;
         }
         let d = g.f[b].pos.distance(f.pos);
@@ -319,14 +319,30 @@ pub fn update_bot(g: &mut Game, b: usize, dt: f32) {
     }
     let ch = g.f[b].abil;
     let ultk = g.f[b].ultk;
-    if los && g.f[b].abil_cd <= 0.0 && dist > 4.0 && dist < 34.0 && fastrand::f32() < d.abil {
+    if los && g.f[b].abil_cd <= 0.0 && dist > 2.5 && dist < 34.0 && fastrand::f32() < d.abil {
+        let chest = (g.f[t].pos + Vec3::Y * 1.2 - g.f[b].eye()).normalize_or_zero();
         let pk = match ch {
-            Ch::Pyro => PK::Fb,
-            Ch::Givre => PK::Ice,
-            Ch::Ninja => PK::Shur,
+            Ch::Pyro => Some(PK::Fb),
+            Ch::Givre => Some(PK::Ice),
+            Ch::Ninja => Some(PK::Shur),
+            Ch::Vampire => Some(PK::Blood),
+            _ => None,
         };
-        let dir = lead_dir(g, b, t, pk.def().speed, if ch == Ch::Pyro { None } else { Some(1.1) });
-        g.use_ability(b, dir);
+        if let Some(pk) = pk {
+            if dist > 4.0 {
+                let dir = lead_dir(g, b, t, pk.def().speed, if ch == Ch::Pyro { None } else { Some(1.1) });
+                g.use_ability(b, dir);
+            }
+        } else {
+            match ch {
+                Ch::Tempete if dist < 22.0 => g.use_ability(b, chest),
+                Ch::Golem if dist < 9.0 => g.use_ability(b, chest),
+                // le Spectre se rapproche, ou fuit quand il a peu de vie
+                Ch::Spectre if dist > 12.0 => g.use_ability(b, chest),
+                Ch::Spectre if g.f[b].hp < g.f[b].max_hp * 0.35 => g.use_ability(b, -chest),
+                _ => {}
+            }
+        }
     }
     if g.f[b].ult >= 100.0 && los {
         let rush = g.f[b].ai.as_ref().unwrap().rush;
@@ -334,6 +350,10 @@ pub fn update_bot(g: &mut Game, b: usize, dt: f32) {
             Ch::Pyro => g.use_ult(b, tpos),
             Ch::Givre if dist < 9.0 => g.use_ult(b, tpos),
             Ch::Ninja if g.f[b].hp < g.f[b].max_hp * 0.6 || rush => g.use_ult(b, tpos),
+            Ch::Tempete => g.use_ult(b, tpos),
+            Ch::Golem if dist < 7.0 => g.use_ult(b, tpos),
+            Ch::Spectre if g.f[b].hp < g.f[b].max_hp * 0.5 => g.use_ult(b, tpos),
+            Ch::Vampire if dist < 15.0 => g.use_ult(b, tpos),
             _ => {}
         }
     }
@@ -379,7 +399,7 @@ pub fn update_bot(g: &mut Game, b: usize, dt: f32) {
 #[cfg(test)]
 mod tests {
     use crate::game::*;
-    use bevy::math::Vec3;
+    use bevy::math::{Vec2, Vec3};
 
     /// Partie simulée sans écran : le joueur local est aussi piloté comme un bot.
     fn simulate(mode: &str, map: &str, secs: f32) -> Game {
@@ -527,5 +547,129 @@ mod tests {
         g.f[P].s_ammo = 6;
         g.fire_weapon(P, d, 0.0);
         assert_eq!(g.projs.last().map(|p| p.kind), Some(PK::Bolt));
+    }
+
+    /// Place le joueur et un bot face à face, à `d` mètres, sur un terrain dégagé.
+    fn face_to_face(g: &mut Game, d: f32) -> usize {
+        let t = 1;
+        let nodes: Vec<(f32, f32)> = g.world.nav.iter().map(|n| (n.x, n.z)).collect();
+        for (nx, nz) in nodes {
+            let n = Vec2::new(nx, nz);
+            let a = Vec3::new(n.x, g.world.support_y(n.x, n.y, 5.0), n.y);
+            let b = a + Vec3::X * d;
+            let bg = g.world.support_y(b.x, b.z, 5.0);
+            if (bg - a.y).abs() > 0.05 || g.world.over_void(b.x, b.z) || g.world.in_lava(a) || g.world.in_lava(Vec3::new(b.x, bg, b.z)) {
+                continue;
+            }
+            if g.world.blocked_at(a.x, a.z, 0.6) || g.world.blocked_at(b.x, b.z, 0.6) || !g.world.seg_clear(a + Vec3::Y * 1.2, b + Vec3::Y * 1.2) {
+                continue;
+            }
+            g.f[P].pos = a;
+            g.f[P].yaw = -std::f32::consts::FRAC_PI_2; // regarde vers +x
+            g.f[P].pitch = 0.0;
+            g.f[t].pos = Vec3::new(b.x, bg, b.z);
+            g.f[t].bot = false;
+            g.f[t].ai = None;
+            return t;
+        }
+        panic!("pas d’emplacement dégagé");
+    }
+
+    fn power_game(ch: Ch) -> Game {
+        let mut g = Game::new(&MatchCfg { mode: "duel".into(), map: "desert".into(), ch, diff: "normal".into(), nick: String::new(), abil: None, ult: None, train_inf: false, online: None });
+        g.m.freeze_t = 0.0;
+        g
+    }
+
+    fn run(g: &mut Game, secs: f32) {
+        let mut inp = Input::default();
+        for _ in 0..(secs * 60.0) as usize {
+            g.update(1.0 / 60.0, &mut inp);
+        }
+    }
+
+    #[test]
+    fn nouveaux_personnages() {
+        // Tempête : l'éclair touche la cible visée
+        let mut g = power_game(Ch::Tempete);
+        let t = face_to_face(&mut g, 8.0);
+        let hp = g.f[t].hp;
+        let o = g.cam_pos();
+        let d = (g.f[t].pos + Vec3::Y * 1.2 - o).normalize();
+        g.arc_lightning(P, o, d);
+        assert!(g.f[t].hp <= hp - 27.0, "arc électrique : {} -> {}", hp, g.f[t].hp);
+        // Orage : des éclairs autour du point visé
+        let hp = g.f[t].hp;
+        g.f[P].ult = 100.0;
+        let aim = g.f[t].pos;
+        g.use_ult(P, aim);
+        run(&mut g, 3.0);
+        assert!(g.f[t].hp < hp || g.f[t].dead, "orage sans effet");
+
+        // Golem : la charge percute
+        let mut g = power_game(Ch::Golem);
+        assert_eq!(g.f[P].max_hp, 150.0);
+        let t = face_to_face(&mut g, 4.0);
+        let hp = g.f[t].hp;
+        let fw = g.f[P].forward();
+        g.use_ability(P, fw);
+        run(&mut g, 0.6);
+        assert!(g.f[t].hp <= hp - 29.0, "charge : {} -> {}", hp, g.f[t].hp);
+        // Séisme
+        let t = face_to_face(&mut g, 5.0);
+        let hp = g.f[t].hp;
+        g.f[P].ult = 100.0;
+        let p = g.f[P].pos;
+        g.use_ult(P, p);
+        assert!(g.f[t].hp < hp && g.f[t].slow_t > 1.0, "séisme");
+
+        // Spectre : téléportation, puis intouchable
+        let mut g = power_game(Ch::Spectre);
+        face_to_face(&mut g, 12.0);
+        let p0 = g.f[P].pos;
+        let fw = g.f[P].forward();
+        g.use_ability(P, fw);
+        assert!(g.f[P].pos.distance(p0) > 3.0, "passe-ombre");
+        g.f[P].ult = 100.0;
+        let p = g.f[P].pos;
+        g.use_ult(P, p);
+        let hp = g.f[P].hp;
+        assert_eq!(g.damage(P, 50.0, Some(1), "body", None, None), 0.0);
+        assert_eq!(g.f[P].hp, hp);
+
+        // Vampire : la morsure blesse et soigne
+        let mut g = power_game(Ch::Vampire);
+        let t = face_to_face(&mut g, 6.0);
+        g.f[P].hp = 40.0;
+        let hp = g.f[t].hp;
+        let o = g.f[P].eye();
+        let d = (g.f[t].pos + Vec3::Y * 1.1 - o).normalize();
+        g.use_ability(P, d);
+        run(&mut g, 0.5);
+        assert!(g.f[t].hp <= hp - 31.0, "morsure : {} -> {}", hp, g.f[t].hp);
+        assert!(g.f[P].hp >= 71.0, "soin de la morsure : {}", g.f[P].hp);
+        // Nuée : vol de vie
+        g.f[P].ult = 100.0;
+        let p = g.f[P].pos;
+        g.use_ult(P, p);
+        g.f[P].hp = 30.0;
+        g.damage(t, 20.0, Some(P), "body", None, None);
+        assert!(g.f[P].hp >= 39.0, "nuée : {}", g.f[P].hp);
+
+        // les bots savent jouer les nouveaux personnages
+        for ch in [Ch::Tempete, Ch::Golem, Ch::Spectre, Ch::Vampire] {
+            let mut g = Game::new(&MatchCfg { mode: "ffa".into(), map: "cratere".into(), ch, diff: "difficile".into(), nick: String::new(), abil: None, ult: None, train_inf: false, online: None });
+            for f in g.f.iter_mut() {
+                f.ch = ch;
+                f.abil = ch;
+                f.ultk = ch;
+                f.ult = 100.0;
+            }
+            g.f[P].bot = true;
+            g.f[P].ai = Some(crate::game::Ai::new());
+            run(&mut g, 40.0);
+            let kills: u32 = g.f.iter().map(|f| f.kills).sum();
+            assert!(kills > 0, "aucune élimination avec {:?}", ch);
+        }
     }
 }

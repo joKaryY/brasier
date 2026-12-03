@@ -190,6 +190,13 @@ fn abil_info(c: Ch) -> PowerInfo {
             let h = r.proj["shur"].hit.unwrap();
             PowerInfo { name: "Shurikens", desc: format!("Trois shurikens en éventail, {} dégâts chacun.", h.dmg), extra: format!("Recharge {cd} s") }
         }
+        Ch::Tempete => PowerInfo { name: "Arc électrique", desc: "Un éclair frappe l’ennemi visé (28 dégâts) puis rebondit sur un ennemi proche (18).".into(), extra: format!("Recharge {cd} s") },
+        Ch::Golem => PowerInfo { name: "Charge", desc: "Fonce en avant : 30 dégâts et renverse les ennemis percutés.".into(), extra: format!("Recharge {cd} s") },
+        Ch::Spectre => PowerInfo { name: "Passe-ombre", desc: "Se téléporte jusqu’à 9 m devant, sans traverser les murs.".into(), extra: format!("Recharge {cd} s") },
+        Ch::Vampire => {
+            let h = r.proj["blood"].hit.unwrap();
+            PowerInfo { name: "Morsure", desc: format!("Projectile de sang : {} dégâts, et te soigne d’autant.", h.dmg), extra: format!("Recharge {cd} s") }
+        }
     }
 }
 
@@ -198,6 +205,10 @@ fn ult_info(c: Ch) -> PowerInfo {
         Ch::Pyro => PowerInfo { name: "Météores", desc: "Sept météores s’abattent là où tu vises.".into(), extra: "Ultime".into() },
         Ch::Givre => PowerInfo { name: "Blizzard", desc: "Une tempête de 10 m autour de toi pendant 5 s : ralentit et blesse.".into(), extra: "Ultime".into() },
         Ch::Ninja => PowerInfo { name: "Ombre", desc: "Invisible et plus rapide pendant 5 s.".into(), extra: "Ultime".into() },
+        Ch::Tempete => PowerInfo { name: "Orage", desc: "Six éclairs s’abattent autour du point visé (34 dégâts chacun).".into(), extra: "Ultime".into() },
+        Ch::Golem => PowerInfo { name: "Séisme", desc: "Frappe le sol : blesse, projette et ralentit tout le monde à 9 m.".into(), extra: "Ultime".into() },
+        Ch::Spectre => PowerInfo { name: "Forme spectrale", desc: "Intouchable et plus rapide pendant 5 s.".into(), extra: "Ultime".into() },
+        Ch::Vampire => PowerInfo { name: "Nuée", desc: "Pendant 6 s, la moitié des dégâts que tu fais te soigne.".into(), extra: "Ultime".into() },
     }
 }
 
@@ -205,7 +216,7 @@ fn ult_info(c: Ch) -> PowerInfo {
 fn power_card(p: &mut ChildSpawnerCommands, f: &Fonts, server: &AssetServer, icon: Option<String>, name: &str, desc: &str, extra: &str, b: Btn) {
     p.spawn((
         Button,
-        Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(6.0), padding: UiRect::all(Val::Px(12.0)), border: UiRect::all(Val::Px(1.0)), min_height: Val::Px(150.0), ..default() },
+        Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), padding: UiRect::all(Val::Px(9.0)), border: UiRect::all(Val::Px(1.0)), min_height: Val::Px(96.0), ..default() },
         BackgroundColor(crate::hud::panel()),
         BorderColor(line()),
         b,
@@ -217,9 +228,9 @@ fn power_card(p: &mut ChildSpawnerCommands, f: &Fonts, server: &AssetServer, ico
             }
             None => {}
         });
-        c.spawn((Text::new(name.to_uppercase()), tf(&f.display, 15.0), TextColor(hex(BONE))));
-        c.spawn((Text::new(extra.to_uppercase()), tf(&f.display, 10.0), TextColor(hex(EMBER))));
-        c.spawn((Text::new(desc), tf(&f.body, 13.0), TextColor(hex(ASH))));
+        c.spawn((Text::new(name.to_uppercase()), tf(&f.display, 12.0), TextColor(hex(BONE))));
+        c.spawn((Text::new(extra.to_uppercase()), tf(&f.display, 9.0), TextColor(hex(EMBER))));
+        let _ = desc;
     });
 }
 
@@ -422,28 +433,36 @@ fn spawn_menu(
                         }
                     }
                     1 => {
-                        tc.spawn(Node { column_gap: Val::Px(10.0), ..default() }).with_children(|cs| {
-                            for (ch, tag, passive) in [(Ch::Pyro, "Équilibré", "Résistant aux explosions de près"), (Ch::Givre, "Solide", "Le plus de points de vie"), (Ch::Ninja, "Rapide", "Double saut")] {
+                        tc.spawn(Node { column_gap: Val::Px(10.0), row_gap: Val::Px(10.0), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|cs| {
+                            for (ch, tag, passive) in [
+                                (Ch::Pyro, "Équilibré", "Résistant aux explosions de près"),
+                                (Ch::Givre, "Solide", "Beaucoup de points de vie"),
+                                (Ch::Ninja, "Rapide", "Double saut"),
+                                (Ch::Tempete, "Électrique", "Ses éclairs rebondissent"),
+                                (Ch::Golem, "Colosse", "Le plus de vie, mais lent"),
+                                (Ch::Spectre, "Insaisissable", "Se téléporte, devient intouchable"),
+                                (Ch::Vampire, "Prédateur", "Se soigne en blessant"),
+                            ] {
                                 let d = ch.def();
                                 let col = hex(d.color);
                                 let passive = if ch == Ch::Pyro { "Polyvalent, facile à prendre en main" } else { passive };
                                 cs.spawn((
                                     Button,
-                                    Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(7.0), padding: UiRect::all(Val::Px(14.0)), border: UiRect::new(Val::Px(1.0), Val::Px(1.0), Val::Px(4.0), Val::Px(1.0)), min_height: Val::Px(250.0), ..default() },
+                                    Node { width: Val::Px(178.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), padding: UiRect::all(Val::Px(11.0)), border: UiRect::new(Val::Px(1.0), Val::Px(1.0), Val::Px(4.0), Val::Px(1.0)), min_height: Val::Px(170.0), ..default() },
                                     BackgroundColor(crate::hud::panel()),
                                     BorderColor(line()),
                                     Btn::Char(ch),
                                 ))
                                 .with_children(|b| {
-                                    b.spawn((Text::new(d.name.to_uppercase()), tf(&f.display, 22.0), TextColor(hex(BONE))));
+                                    b.spawn((Text::new(d.name.to_uppercase()), tf(&f.display, 19.0), TextColor(hex(BONE))));
                                     b.spawn((Text::new(tag.to_uppercase()), tf(&f.display, 11.0), TextColor(col)));
                                     for (k, v) in [("Vie", format!("{} PV", d.hp)), ("Vitesse", format!("{:.1}", d.speed)), ("Pouvoir", d.abil.clone()), ("Ultime", d.ult.clone())] {
                                         b.spawn(Node { justify_content: JustifyContent::SpaceBetween, ..default() }).with_children(|rw| {
-                                            rw.spawn((Text::new(k), tf(&f.body, 13.0), TextColor(hex(ASH))));
-                                            rw.spawn((Text::new(v), tf(&f.body_bold, 13.0), TextColor(hex(BONE))));
+                                            rw.spawn((Text::new(k), tf(&f.body, 12.0), TextColor(hex(ASH))));
+                                            rw.spawn((Text::new(v), tf(&f.body_bold, 12.0), TextColor(hex(BONE))));
                                         });
                                     }
-                                    b.spawn((Text::new(passive), tf(&f.body, 13.0), TextColor(col)));
+                                    b.spawn((Text::new(passive), tf(&f.body, 12.0), TextColor(col)));
                                 });
                             }
                         });
@@ -489,6 +508,8 @@ fn spawn_menu(
                                     power_card(row, &f, &server, Some(format!("icons/abil_{}.png", c.id())), i.name, &i.desc, &i.extra, Btn::Abil(Some(c)));
                                 }
                             });
+                            let i = abil_info(set.abil.unwrap_or(set.ch));
+                            p.spawn((Text::new(format!("{} : {}", i.name, i.desc)), tf(&f.body, 14.0), TextColor(hex(ASH))));
                         });
                         section(tc, &f, "Ultime · touche X", |p| {
                             p.spawn(Node { column_gap: Val::Px(8.0), ..default() }).with_children(|row| {
@@ -499,6 +520,8 @@ fn spawn_menu(
                                     power_card(row, &f, &server, Some(format!("icons/ult_{}.png", c.id())), i.name, &i.desc, &i.extra, Btn::Ult(Some(c)));
                                 }
                             });
+                            let i = ult_info(set.ult.unwrap_or(set.ch));
+                            p.spawn((Text::new(format!("{} : {}", i.name, i.desc)), tf(&f.body, 14.0), TextColor(hex(ASH))));
                         });
                     }
                 });
@@ -536,6 +559,7 @@ fn menu_refresh(
     prof: Res<Profile>,
     time: Res<Time>,
     mut swatches: Query<(&Swatch, &mut BackgroundColor), Without<Btn>>,
+    on: Res<crate::online::Online>,
 ) {
     for (sw, mut c) in &mut swatches {
         if sw.0 {
@@ -601,7 +625,8 @@ fn menu_refresh(
         let map = if set.map == "random" { "Carte au hasard".to_string() } else { meta().map(&set.map).name.clone() };
         let ab = abil_info(set.abil.unwrap_or(set.ch)).name;
         let ul = ult_info(set.ult.unwrap_or(set.ch)).name;
-        let s = format!("{} · {} · {} — {} · {} · bots {}", set.ch.def().name, ab, ul, rules().modes[&set.mode].name, map, set.diff).to_uppercase();
+        let tail = if on.connected() { "en ligne".to_string() } else { format!("bots {}", set.diff) };
+        let s = format!("{} · {} · {} — {} · {} · {}", set.ch.def().name, ab, ul, rules().modes[&set.mode].name, map, tail).to_uppercase();
         if t.0 != s {
             t.0 = s;
         }
@@ -686,8 +711,14 @@ fn buttons(
                     page.tab = *t;
                 }
             }
-            Btn::Abil(a) => set.abil = *a,
-            Btn::Ult(u) => set.ult = *u,
+            Btn::Abil(a) => {
+                set.abil = *a;
+                page.set_changed();
+            }
+            Btn::Ult(u) => {
+                set.ult = *u;
+                page.set_changed();
+            }
             Btn::OpenPlay => {
                 page.play = true;
                 page.tab = 0;
