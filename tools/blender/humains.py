@@ -88,7 +88,91 @@ def make_mesh(name, verts_bl, faces, uvs, parent=None):
         o.parent = parent
     return o
 
+TOON = os.environ.get("TOON") == "1"
+
+def toon_mat(name, col, img_path=None, alpha=False, emit=None, estr=0.0, tex_color=True):
+    """Matériau manga : ombre en deux tons nets + couleur à plat."""
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    for n in list(nt.nodes):
+        nt.nodes.remove(n)
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    dif = nt.nodes.new("ShaderNodeBsdfDiffuse")
+    s2r = nt.nodes.new("ShaderNodeShaderToRGB")
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.interpolation = "CONSTANT"
+    ramp.color_ramp.elements[0].position = 0.0
+    ramp.color_ramp.elements[0].color = (0.42, 0.40, 0.52, 1)
+    ramp.color_ramp.elements[1].position = 0.18
+    ramp.color_ramp.elements[1].color = (1, 1, 1, 1)
+    e = ramp.color_ramp.elements.new(0.75)
+    e.color = (1.18, 1.15, 1.1, 1)
+    nt.links.new(dif.outputs[0], s2r.inputs[0])
+    nt.links.new(s2r.outputs[0], ramp.inputs[0])
+    mix = nt.nodes.new("ShaderNodeMix")
+    mix.data_type = "RGBA"
+    mix.blend_type = "MULTIPLY"
+    mix.inputs["Factor"].default_value = 1.0
+    nt.links.new(ramp.outputs[0], mix.inputs[6])
+    base = None
+    if img_path and os.path.exists(img_path):
+        tx = nt.nodes.new("ShaderNodeTexImage")
+        tx.image = bpy.data.images.load(img_path)
+        tint = nt.nodes.new("ShaderNodeMix")
+        tint.data_type = "RGBA"
+        tint.blend_type = "MULTIPLY"
+        tint.inputs["Factor"].default_value = 1.0
+        if tex_color:
+            nt.links.new(tx.outputs["Color"], tint.inputs[6])
+            tint.inputs[7].default_value = col
+            nt.links.new(tint.outputs[2], mix.inputs[7])
+        else:
+            mix.inputs[7].default_value = col
+        base = tx
+    else:
+        mix.inputs[7].default_value = col
+    em = nt.nodes.new("ShaderNodeEmission")
+    nt.links.new(mix.outputs[2], em.inputs[0])
+    shader = em
+    if emit is not None:
+        em2 = nt.nodes.new("ShaderNodeEmission")
+        em2.inputs[0].default_value = emit
+        em2.inputs[1].default_value = max(estr * 0.5, 1.5)
+        add_s = nt.nodes.new("ShaderNodeAddShader")
+        nt.links.new(em.outputs[0], add_s.inputs[0])
+        nt.links.new(em2.outputs[0], add_s.inputs[1])
+        shader = add_s
+    if alpha and base is not None:
+        tr = nt.nodes.new("ShaderNodeBsdfTransparent")
+        mx = nt.nodes.new("ShaderNodeMixShader")
+        nt.links.new(base.outputs["Alpha"], mx.inputs[0])
+        nt.links.new(tr.outputs[0], mx.inputs[1])
+        nt.links.new(shader.outputs[0], mx.inputs[2])
+        shader = mx
+        m.blend_method = "HASHED"
+    nt.links.new(shader.outputs[0], out.inputs[0])
+    return m
+
+def outline_mat():
+    m = bpy.data.materials.get("outline")
+    if m:
+        return m
+    m = bpy.data.materials.new("outline")
+    m.use_nodes = True
+    nt = m.node_tree
+    for n in list(nt.nodes):
+        nt.nodes.remove(n)
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    em = nt.nodes.new("ShaderNodeEmission")
+    em.inputs[0].default_value = (0.02, 0.015, 0.03, 1)
+    nt.links.new(em.outputs[0], out.inputs[0])
+    m.use_backface_culling = True
+    return m
+
 def tex_mat(name, img_path, tint=(1, 1, 1, 1), rough=0.6, sss=0.0, alpha=False, metal=0.0, sheen=0.0, emit=None, estr=0.0):
+    if TOON:
+        return toon_mat(name, tint, img_path, alpha, emit, estr)
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -122,6 +206,8 @@ def tex_mat(name, img_path, tint=(1, 1, 1, 1), rough=0.6, sss=0.0, alpha=False, 
     return m
 
 def flat(name, col, rough=0.5, metal=0.0, emit=None, estr=0.0, trans=0.0):
+    if TOON and name != "floor":
+        return toon_mat(name, col, None, False, emit, estr)
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     b = m.node_tree.nodes["Principled BSDF"]
@@ -151,7 +237,11 @@ def proxy(kind, name, body_v, parent, tint=(1, 1, 1, 1), rough=0.7, alpha=False,
     o = make_mesh(f"{kind}_{name}", to_blender(pv), faces, d["uvs"][0] if d.get("uvs") and d["uvs"][0] else None, parent)
     mt = d["materials"][0] if d.get("materials") else {}
     img = f"{d_dir}/{mt['mapDiffuse']}" if mt.get("mapDiffuse") else None
-    o.data.materials.append(tex_mat(f"m_{name}", img, tint, rough, alpha=alpha, sheen=sheen, metal=metal))
+    if TOON and kind != "eyes":
+        # aplats de couleur : la texture ne sert qu'à la transparence (cheveux, cils)
+        o.data.materials.append(toon_mat(f"m_{name}", tint, img if alpha else None, alpha, tex_color=False))
+    else:
+        o.data.materials.append(tex_mat(f"m_{name}", img, tint, rough, alpha=alpha, sheen=sheen, metal=metal))
     if kind == "clothes":
         s = o.modifiers.new("sub", "SUBSURF")
         s.levels = s.render_levels = 1
@@ -171,12 +261,26 @@ def human(cfg, x):
     f = np.clip((v[:, 1] - (hc[1] - 0.25)) / 0.5, 0, 1)
     f = f * f * (3 - 2 * f)
     v = hc + (v - hc) * (1 + cfg.get("head", 0.12) * f)[:, None]
+    if TOON:
+        # grands yeux manga : on agrandit la zone de chaque œil (le globe suit)
+        for side in ("l", "r"):
+            key = f"eye.{side.upper()}____head"
+            if key in BASE["metadata"]["joint_pos_idxs"]:
+                ec = v[BASE["metadata"]["joint_pos_idxs"][key]].mean(0)
+                d = np.linalg.norm(v - ec, axis=1)
+                w = np.clip(1 - d / 0.42, 0, 1) ** 2
+                v = v + (v - ec) * (0.55 * w)[:, None]
     v_bl = to_blender(v)
     body_faces = [f for f in BASE_FACES if f[2] == BODY_MAT]
     body = make_mesh(cfg["name"] + "_body", v_bl, body_faces, BASE_UV, root)
     skin = f"{DATA}/skins/{cfg['skin']}/textures"
     diff = [f for f in os.listdir(skin) if "diffuse" in f][0]
-    body.data.materials.append(tex_mat("skin_" + cfg["name"], f"{skin}/{diff}", tint=cfg.get("skin_tint", (1, 1, 1, 1)), rough=0.5, sss=0.15))
+    if TOON:
+        st = cfg.get("skin_tint", (1, 1, 1, 1))
+        base = srgb(cfg.get("toon_skin", 0xf6d2bc))
+        body.data.materials.append(toon_mat("skin_" + cfg["name"], tuple(b * t for b, t in zip(base[:3], st[:3])) + (1,)))
+    else:
+        body.data.materials.append(tex_mat("skin_" + cfg["name"], f"{skin}/{diff}", tint=cfg.get("skin_tint", (1, 1, 1, 1)), rough=0.5, sss=0.15))
     s = body.modifiers.new("sub", "SUBSURF")
     s.levels = s.render_levels = 1
     # le sol : on pose les pieds à z = 0
@@ -227,8 +331,12 @@ def srgb(h, a=1.0):
     return (*[x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c], a)
 
 # ------------------------------------------------------------- personnages
+TOON_FACE = {"nose/nose-scale-horiz-decr": 0.8, "nose/nose-scale-vert-decr": 0.6, "nose/nose-scale-depth-decr": 0.9, "mouth/mouth-scale-horiz-decr": 0.5,
+             "chin/chin-triangle": 0.7, "chin/chin-width-min": 0.5, "head/head-oval": 0.6}
+
 def T(g, eth, m, w, h):
-    return {f"macrodetails/universal-{g}-young-{m}-{w}": 1.0, f"macrodetails/{eth}-{g}-young": 1.0,
+    face = TOON_FACE if TOON else {}
+    return {**face, f"macrodetails/universal-{g}-young-{m}-{w}": 1.0, f"macrodetails/{eth}-{g}-young": 1.0,
             f"macrodetails/height/{g}-young-{m}-{w}-maxheight": h, f"macrodetails/proportions/{g}-young-{m}-{w}-idealproportions": 1.0}
 
 CHARS = {
@@ -254,6 +362,55 @@ CHARS = {
         skin="young_caucasian_male", skin_tint=(0.95, 0.9, 0.92, 1), hair="short02", hair_tint=srgb(0x0a0608), brows="eyebrow006", eye_tint=(1.6, 0.4, 0.45, 1),
         clothes=[("male_elegantsuit01", srgb(0x1a0a10), 0.55), ("shoes06", srgb(0x0a0608), 0.4), ("HarveyCapeV1", srgb(0x3a0e18), 0.6)]),
 }
+
+
+PALETTE = {"pyro": (0x3a2a26, 0xff6a2b), "givre": (0xb8c8dc, 0x6fe7ff), "ninja": (0x2b2339, 0xb48cff), "tempete": (0x2a3550, 0xffe14a),
+           "golem": (0x5a544c, 0x5dff9a), "spectre": (0x5a6478, 0x9dffe6), "vampire": (0x2a0a12, 0xff2a4a)}
+
+def seg(a, b, r1, r2, m, parent, verts=20):
+    """Cylindre effilé entre deux points (brassards, jambières)."""
+    d = b - a
+    bpy.ops.mesh.primitive_cone_add(vertices=verts, radius1=r1, radius2=r2, depth=d.length)
+    o = bpy.context.active_object
+    o.location = (a + b) / 2
+    o.rotation_euler = d.to_track_quat("Z", "Y").to_euler()
+    for p in o.data.polygons:
+        p.use_smooth = True
+    o.data.materials.append(m)
+    o.parent = parent
+    return o
+
+def armor_kit(kind, root, v):
+    """Pièces d'armure et bandes lumineuses (style jeu cartoon)."""
+    J = lambda n: joint(v, n)
+    a_col, g_col = PALETTE[kind]
+    arm = toon_mat("k_arm_" + kind, srgb(a_col))
+    glow = toon_mat("k_glow_" + kind, srgb(g_col), emit=srgb(g_col), estr=3)
+    for s in ("L", "R"):
+        ank, knee = J(f"foot.{s}____head"), J(f"lowerleg01.{s}____head")
+        top = ank + (knee - ank) * 0.88
+        seg(ank + Vector((0, -0.01, 0.02)), top, 0.068, 0.078, arm, root)
+        ring(top, 0.078, 0.01, glow, root)
+        add("sphere", knee + Vector((0, -0.055, 0)), (0.06, 0.035, 0.065), arm, root)
+        add("box", J(f"foot.{s}____tail") + Vector((0, -0.02, 0.025)), (0.06, 0.07, 0.03), arm, root, bevel=0.012)
+        wr, el = J(f"wrist.{s}____head"), J(f"lowerarm01.{s}____head")
+        b_end = wr + (el - wr) * 0.62
+        seg(wr, b_end, 0.042, 0.05, arm, root)
+        ring(wr + (el - wr) * 0.08, 0.044, 0.007, glow, root, rot=(0, math.pi / 2, 0))
+        ring(b_end, 0.05, 0.007, glow, root, rot=(0, math.pi / 2, 0))
+        th0, th1 = J(f"upperleg02.{s}____head"), J(f"upperleg02.{s}____tail")
+        ring(th0 + (th1 - th0) * 0.5, 0.083, 0.008, glow, root)
+    hips = (J("upperleg01.L____head") + J("upperleg01.R____head")) / 2 + Vector((0, 0, 0.1))
+    ring(hips, 0.165, 0.016, arm, root, sy=0.8)
+    add("box", hips + Vector((0, -0.13, 0)), (0.035, 0.012, 0.025), glow, root, bevel=0.006)
+    for sx in (-1, 1):
+        add("box", hips + Vector((0.14 * sx, -0.05, -0.04)), (0.035, 0.03, 0.045), arm, root, bevel=0.01)
+    # épaulette à deux couches sur l'épaule gauche
+    sh = J("shoulder01.L____tail") if J("shoulder01.L____tail").x > 0 else J("shoulder01.R____tail")
+    add("sphere", sh + Vector((0.02, 0, 0.035)), (0.085, 0.09, 0.045), arm, root, rot=(0, 0.45, 0))
+    add("sphere", sh + Vector((0.05, 0, 0.0)), (0.07, 0.08, 0.035), arm, root, rot=(0, 0.9, 0))
+    ring(sh + Vector((0.02, 0, 0.03)), 0.08, 0.008, glow, root, rot=(0, 0.45, 0))
+    ring(J("neck01____head") + Vector((0, 0, 0.0)), 0.065, 0.01, glow, root, sy=1.1)
 
 def accessories(kind, root, v):
     J = lambda n: joint(v, n)
@@ -358,14 +515,28 @@ HEAD = Vector((0, 0, 1.55))
 for kind, x in order:
     root, v = human(CHARS[kind], x)
     accessories(kind, root, v)
+    if TOON:
+        armor_kit(kind, root, v)
     HEAD = joint(v, "head____head") + root.location + Vector((0, 0, 0.09))
 
+if TOON:
+    ol = outline_mat()
+    for o in list(bpy.data.objects):
+        if o.type != "MESH" or "eyes" in o.name.lower() or "lash" in o.name.lower() or "brow" in o.name.lower():
+            continue
+        o.data.materials.append(ol)
+        sm = o.modifiers.new("contour", "SOLIDIFY")
+        sm.thickness = -0.009
+        sm.use_flip_normals = True
+        sm.offset = 1.0
+        sm.material_offset = len(o.data.materials) - 1
+        sm.use_rim = False
 bpy.ops.mesh.primitive_plane_add(size=40)
 bpy.context.active_object.data.materials.append(flat("floor", srgb(0x1a1214), 0.45, 0.1))
 world = bpy.data.worlds.new("w")
 scene.world = world
 world.use_nodes = True
-world.node_tree.nodes["Background"].inputs["Color"].default_value = srgb(0x140c18)
+world.node_tree.nodes["Background"].inputs["Color"].default_value = srgb(0x3a3a40) if TOON else srgb(0x140c18)
 world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.8
 
 def light(loc, energy, col, size, tgt=(0, 0, 1.1)):
@@ -394,14 +565,18 @@ bpy.context.collection.objects.link(cam)
 cam.location = cam_loc
 cam.rotation_euler = (Vector(tgt) - Vector(cam_loc)).to_track_quat("-Z", "Y").to_euler()
 scene.camera = cam
-scene.render.engine = "CYCLES"
+scene.render.engine = "BLENDER_EEVEE" if TOON else "CYCLES"
 scene.cycles.device = "CPU"
 scene.cycles.samples = SAMPLES
 scene.cycles.use_denoising = False
 scene.render.resolution_x = 1800 if MODE == "lineup" else 800
 scene.render.resolution_y = 760 if MODE == "lineup" else (800 if MODE.startswith("face_") else 1000)
-scene.view_settings.view_transform = "AgX"
-scene.view_settings.look = "AgX - Punchy"
+if TOON:
+    scene.view_settings.view_transform = "Standard"
+    scene.eevee.taa_render_samples = 16
+else:
+    scene.view_settings.view_transform = "AgX"
+    scene.view_settings.look = "AgX - Punchy"
 scene.render.filepath = OUT
 bpy.ops.render.render(write_still=True)
 print("RENDU OK", OUT)
