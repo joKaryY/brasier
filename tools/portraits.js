@@ -16,7 +16,8 @@ const srv = http.createServer((q, s) => {
   p.on('pageerror', e => console.error('page error:', e.message));
   await p.goto('http://localhost:8824/');
   await p.waitForTimeout(1500);
-  await p.evaluate(code => window.__eval(code), fs.readFileSync(path.join(__dirname, 'new_chars.js'), 'utf8'));
+  await p.addScriptTag({ url: '/ex/geometries/RoundedBoxGeometry.js' });
+  for (const f of ['new_chars.js', 'hero_models.js']) await p.evaluate(code => window.__eval(code), fs.readFileSync(path.join(__dirname, f), 'utf8'));
   const res = await p.evaluate(code => window.__eval(code), '(' + (() => {
     const W = 480, H = 600, out = {};
     const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });

@@ -71,6 +71,7 @@ enum Btn {
 
 #[derive(Component)]
 struct CodeText;
+
 #[derive(Component)]
 struct NetStatus;
 
@@ -234,6 +235,86 @@ fn power_card(p: &mut ChildSpawnerCommands, f: &Fonts, server: &AssetServer, ico
     });
 }
 
+/// Style, présentation et atout de chaque personnage (onglet Personnage).
+fn char_info(ch: Ch) -> (&'static str, &'static str, &'static str) {
+    match ch {
+        Ch::Pyro => ("Équilibré", "Spécialiste des explosions : il nettoie les zones et repousse ceux qui l’approchent.", "Polyvalent, facile à prendre en main"),
+        Ch::Givre => ("Solide", "Patiente et robuste : elle ralentit ses ennemis avant de les achever.", "Beaucoup de points de vie"),
+        Ch::Ninja => ("Rapide", "Vif et agile : il frappe vite, disparaît et revient là où on ne l’attend pas.", "Double saut"),
+        Ch::Tempete => ("Électrique", "Maître de la foudre : il frappe de loin et punit les ennemis groupés.", "Ses éclairs rebondissent sur un 2e ennemi"),
+        Ch::Golem => ("Colosse", "Un colosse de pierre : il encaisse tout et renverse ceux qui l’approchent.", "Le plus de vie, mais le plus lent"),
+        Ch::Spectre => ("Insaisissable", "Il surgit au milieu du combat, frappe, puis devient intouchable.", "Se téléporte et devient intouchable"),
+        Ch::Vampire => ("Prédateur", "Plus il blesse, plus il tient longtemps.", "Se soigne en blessant"),
+    }
+}
+
+fn is_new(ch: Ch) -> bool {
+    matches!(ch, Ch::Tempete | Ch::Golem | Ch::Spectre | Ch::Vampire)
+}
+
+/// Onglet Personnage : liste des noms, portrait, et fiche du personnage choisi.
+fn char_tab(tc: &mut ChildSpawnerCommands, f: &Fonts, server: &AssetServer, set: &Settings) {
+    let ch = set.ch;
+    let d = ch.def();
+    let col = hex(d.color);
+    let (tag, lore, passive) = char_info(ch);
+    tc.spawn(Node { column_gap: Val::Px(22.0), height: Val::Px(400.0), ..default() }).with_children(|row| {
+        // liste
+        row.spawn(Node { width: Val::Px(210.0), flex_shrink: 0.0, flex_direction: FlexDirection::Column, row_gap: Val::Px(6.0), ..default() }).with_children(|l| {
+            for c in Ch::ALL {
+                let cc = hex(c.def().color);
+                l.spawn((Button, Node { padding: UiRect::axes(Val::Px(12.0), Val::Px(10.0)), border: UiRect::new(Val::Px(4.0), Val::Px(1.0), Val::Px(1.0), Val::Px(1.0)), align_items: AlignItems::Center, justify_content: JustifyContent::SpaceBetween, ..default() }, BackgroundColor(crate::hud::panel()), BorderColor(line()), Btn::Char(c)))
+                    .with_children(|b| {
+                        b.spawn((Text::new(c.def().name.to_uppercase()), tf(&f.display, 16.0), TextColor(hex(BONE))));
+                        if is_new(c) {
+                            b.spawn((Text::new("NOUVEAU"), tf(&f.display, 9.0), TextColor(cc)));
+                        }
+                    });
+            }
+        });
+        // portrait sur son socle
+        row.spawn(Node { width: Val::Px(300.0), flex_shrink: 0.0, height: Val::Percent(100.0), justify_content: JustifyContent::Center, align_items: AlignItems::FlexEnd, ..default() }).with_children(|st| {
+            for (k, a) in [(300.0, 0.035), (240.0, 0.045), (180.0, 0.06)] {
+                st.spawn((Node { position_type: PositionType::Absolute, bottom: Val::Px(40.0 + (300.0 - k) * 0.5), width: Val::Px(k), height: Val::Px(k), ..default() }, BorderRadius::MAX, BackgroundColor(col.with_alpha(a))));
+            }
+            st.spawn((Node { position_type: PositionType::Absolute, bottom: Val::Px(4.0), width: Val::Px(230.0), height: Val::Px(36.0), border: UiRect::all(Val::Px(2.0)), ..default() }, BorderRadius::MAX, BorderColor(col.with_alpha(0.8)), BackgroundColor(col.with_alpha(0.08))));
+            st.spawn((Node { height: Val::Px(390.0), width: Val::Px(312.0), ..default() }, ImageNode::new(server.load(crate::assets::path(&format!("portraits/{}.png", ch.id()))))));
+        });
+        // fiche
+        row.spawn(Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(9.0), ..default() }).with_children(|c| {
+            c.spawn((Text::new(tag.to_uppercase()), tf(&f.display, 13.0), TextColor(col)));
+            c.spawn((Text::new(d.name.to_uppercase()), tf(&f.display, 44.0), TextColor(hex(BONE))));
+            c.spawn((Text::new(lore), tf(&f.body, 14.0), TextColor(hex(ASH))));
+            c.spawn(Node { column_gap: Val::Px(20.0), margin: UiRect::vertical(Val::Px(4.0)), ..default() }).with_children(|sr| {
+                for (k, v, frac) in [("Vie", format!("{} PV", d.hp), d.hp / 150.0), ("Vitesse", format!("{:.1}", d.speed), d.speed / 9.0)] {
+                    sr.spawn(Node { width: Val::Px(190.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), ..default() }).with_children(|s| {
+                        s.spawn(Node { justify_content: JustifyContent::SpaceBetween, ..default() }).with_children(|r| {
+                            r.spawn((Text::new(k), tf(&f.body, 12.0), TextColor(hex(ASH))));
+                            r.spawn((Text::new(v), tf(&f.body_bold, 12.0), TextColor(hex(BONE))));
+                        });
+                        s.spawn((Node { height: Val::Px(6.0), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.12)))).with_children(|b| {
+                            b.spawn((Node { width: Val::Percent((frac * 100.0).min(100.0)), height: Val::Percent(100.0), ..default() }, BackgroundColor(col)));
+                        });
+                    });
+                }
+            });
+            let ab = abil_info(ch);
+            let ul = ult_info(ch);
+            for (icon, kind, info) in [(format!("icons/abil_{}.png", ch.id()), format!("POUVOIR · TOUCHE E · {}", ab.extra.to_uppercase()), ab), (format!("icons/ult_{}.png", ch.id()), "ULTIME · TOUCHE X".to_string(), ul)] {
+                c.spawn((Node { column_gap: Val::Px(12.0), padding: UiRect::all(Val::Px(11.0)), border: UiRect::all(Val::Px(1.0)), align_items: AlignItems::Center, ..default() }, BackgroundColor(crate::hud::panel()), BorderColor(line()))).with_children(|p| {
+                    p.spawn((Node { width: Val::Px(40.0), height: Val::Px(40.0), flex_shrink: 0.0, ..default() }, ImageNode::new(server.load(crate::assets::path(&icon))).with_color(hex(GOLD))));
+                    p.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), flex_grow: 1.0, flex_basis: Val::Px(0.0), ..default() }).with_children(|t| {
+                        t.spawn((Text::new(kind), tf(&f.display, 10.0), TextColor(hex(EMBER))));
+                        t.spawn((Text::new(info.name.to_uppercase()), tf(&f.display, 17.0), TextColor(hex(BONE))));
+                        t.spawn((Text::new(info.desc), tf(&f.body, 13.0), TextColor(hex(ASH))));
+                    });
+                });
+            }
+            c.spawn((Text::new(format!("Atout : {}", passive.to_lowercase())), tf(&f.body_bold, 14.0), TextColor(col)));
+        });
+    });
+}
+
 fn online_tab(tc: &mut ChildSpawnerCommands, f: &Fonts, on: &crate::online::Online, set: &Settings) {
     let status_color = if on.err { FOE } else { BONE };
     if !on.connected() {
@@ -380,7 +461,7 @@ fn spawn_menu(
             });
         } else {
             // ------------------------------------------------ préparation de la partie
-            s.spawn(Node { width: Val::Px(760.0), max_width: Val::Percent(100.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(18.0), margin: UiRect::left(Val::Vw(5.0)), ..default() }).with_children(|c| {
+            s.spawn(Node { width: Val::Px(if page.tab == 1 { 1000.0 } else { 760.0 }), max_width: Val::Percent(100.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(18.0), margin: UiRect::left(Val::Vw(5.0)), ..default() }).with_children(|c| {
                 c.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(14.0), ..default() }).with_children(|h| {
                     h.spawn((Node { width: Val::Px(52.0), height: Val::Px(52.0), ..default() }, ImageNode::new(server.load(crate::assets::path("logo/logo256.png")))));
                     h.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|t| {
@@ -432,41 +513,7 @@ fn spawn_menu(
                             });
                         }
                     }
-                    1 => {
-                        tc.spawn(Node { column_gap: Val::Px(10.0), row_gap: Val::Px(10.0), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|cs| {
-                            for (ch, tag, passive) in [
-                                (Ch::Pyro, "Équilibré", "Résistant aux explosions de près"),
-                                (Ch::Givre, "Solide", "Beaucoup de points de vie"),
-                                (Ch::Ninja, "Rapide", "Double saut"),
-                                (Ch::Tempete, "Électrique", "Ses éclairs rebondissent"),
-                                (Ch::Golem, "Colosse", "Le plus de vie, mais lent"),
-                                (Ch::Spectre, "Insaisissable", "Se téléporte, devient intouchable"),
-                                (Ch::Vampire, "Prédateur", "Se soigne en blessant"),
-                            ] {
-                                let d = ch.def();
-                                let col = hex(d.color);
-                                let passive = if ch == Ch::Pyro { "Polyvalent, facile à prendre en main" } else { passive };
-                                cs.spawn((
-                                    Button,
-                                    Node { width: Val::Px(178.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), padding: UiRect::all(Val::Px(11.0)), border: UiRect::new(Val::Px(1.0), Val::Px(1.0), Val::Px(4.0), Val::Px(1.0)), min_height: Val::Px(170.0), ..default() },
-                                    BackgroundColor(crate::hud::panel()),
-                                    BorderColor(line()),
-                                    Btn::Char(ch),
-                                ))
-                                .with_children(|b| {
-                                    b.spawn((Text::new(d.name.to_uppercase()), tf(&f.display, 19.0), TextColor(hex(BONE))));
-                                    b.spawn((Text::new(tag.to_uppercase()), tf(&f.display, 11.0), TextColor(col)));
-                                    for (k, v) in [("Vie", format!("{} PV", d.hp)), ("Vitesse", format!("{:.1}", d.speed)), ("Pouvoir", d.abil.clone()), ("Ultime", d.ult.clone())] {
-                                        b.spawn(Node { justify_content: JustifyContent::SpaceBetween, ..default() }).with_children(|rw| {
-                                            rw.spawn((Text::new(k), tf(&f.body, 12.0), TextColor(hex(ASH))));
-                                            rw.spawn((Text::new(v), tf(&f.body_bold, 12.0), TextColor(hex(BONE))));
-                                        });
-                                    }
-                                    b.spawn((Text::new(passive), tf(&f.body, 12.0), TextColor(col)));
-                                });
-                            }
-                        });
-                    }
+                    1 => char_tab(tc, &f, &server, &set),
                     3 => {
                         let lv = level_info(prof.xp);
                         tc.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(6.0), width: Val::Px(420.0), ..default() }).with_children(|h| {
@@ -573,8 +620,9 @@ fn menu_refresh(
         let Ok((mut bgc, mut bc)) = bg.get_mut(e) else { continue };
         match b {
             Btn::Char(ch) => {
-                bc.0 = if sel { hex(ch.def().color) } else if hover { hex(BONE).with_alpha(0.4) } else { line() };
-                bgc.0 = if sel { Color::srgba(0.16, 0.1, 0.11, 0.92) } else { crate::hud::panel() };
+                let c = hex(ch.def().color);
+                bc.0 = if sel { c } else if hover { hex(BONE).with_alpha(0.4) } else { c.with_alpha(0.55) };
+                bgc.0 = if sel { c.mix(&Color::srgb(0.08, 0.06, 0.09), 0.72) } else if hover { Color::srgba(1.0, 1.0, 1.0, 0.06) } else { crate::hud::panel() };
             }
             Btn::Skin(_) | Btn::Trail(_) => {
                 bc.0 = if sel { hex(GOLD) } else if hover { hex(BONE).with_alpha(0.4) } else { line() };
@@ -665,8 +713,8 @@ fn buttons(
         match b {
             Btn::Char(c) => {
                 set.ch = *c;
-                // le texte « celui du personnage » de l'onglet Pouvoirs change
-                if page.tab == 2 {
+                // la fiche (onglet Personnage) et « celui du personnage » (Pouvoirs) changent
+                if page.tab == 1 || page.tab == 2 {
                     page.set_changed();
                 }
             }

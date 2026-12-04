@@ -34,6 +34,7 @@ const srv = http.createServer((q, s) => {
   await p.waitForTimeout(1500);
   await p.addScriptTag({ url: '/ex/exporters/GLTFExporter.js' });
   await p.addScriptTag({ url: '/ex/utils/BufferGeometryUtils.js' });
+  await p.addScriptTag({ url: '/ex/geometries/RoundedBoxGeometry.js' });
   // carte supplémentaire (EXTRA_JS) et liste des cartes à exporter (MAP_LIST)
   if (process.env.EXTRA_JS) await p.evaluate(code => window.__eval(code), fs.readFileSync(process.env.EXTRA_JS, 'utf8'));
   const MAP_LIST = (process.env.MAP_LIST ?? 'cratere,glacier,station').split(',').filter(Boolean);
